@@ -9,6 +9,7 @@ Target JasperEngine nightly-20261213. Android and iOS. No hosted configuration s
 5. W.load takes a table including slot, format and optional adUnitId in test mode. Supported formats are appOpen, banner, native, interstitial and rewarded. Calls are async. Check the code argument and listen for loaded, failed and dismissed. Only rewarded grants a successful reward. Use a unique slot per attempt and handle late rewards independently of dismissal.
 6. W.destroy(slot) frees one placement. W.off(listener) unsubscribes. W.destroyAll affects all scenes. See docs/API.md, examples/Ads.lua and examples/WortiseProbe.lua.
 7. Run python3 -m unittest discover -s tests, python3 tools/coverage.py and lua tests/lua/test.lua. Use docs/TESTS.md for real editor, Android emulator, iOS Simulator and unsigned iPhone builds. Distinguish offline fixture results from ad-network results in reports.
+8. For Android Release with Play Billing see docs/ANDROID_RELEASE.md and tests/check_release.py. Preserve the scoped exclusion of the optional TikTok App Events module. Re-export after plugin.yaml or ProGuard changes. Do not mask Billing warnings or add mediation SDKs based on adapter lookup logs.
 
 Use docs/COVERAGE.md for each callback and docs/DESIGN.md for lifetime and integration choices.
 Official documentation https://docs.wortise.com/llms.txt

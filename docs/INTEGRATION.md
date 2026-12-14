@@ -92,6 +92,8 @@ También se admite `android` o `ios`. El instalador valida el formato y sustituy
 3. En `workspaces/androidstudio`, ejecuta `./gradlew :app:assembleDebug` o utiliza la compilación Gradle del editor. Se generan la clase de registro, el módulo `np-Wortise`, los recursos y las reglas de conservación. No añadas un segundo AAR, Google Mobile Ads ni versiones forzadas de sus adaptadores.
 4. Si el juego usa ubicación por una función propia, declara explícitamente los permisos coarse y fine en el proyecto y pide autorización desde una pantalla apropiada. La integración por defecto no los añade. Revisa [targeting](https://docs.wortise.com/android-sdk/sdk-integration/targeting/) y [las declaraciones de datos](https://docs.wortise.com/).
 
+El perfil general conserva Pangle Ads y excluye el componente opcional de TikTok App Events que intenta usar APIs eliminadas de Play Billing. Respeta la exclusión de Gradle del plugin y su archivo `android/proguard-rules.pro` al actualizar. Vuelve a exportar para regenerar ambos módulos. Consulta la [verificación de Release con RevenueCat](ANDROID_RELEASE.md) si usas compras o ves avisos de adaptadores.
+
 ## iOS
 
 1. Usa un deployment target de iOS 15 o superior. La plantilla de la nightly admite Swift Package Manager. El manifest declara el producto completo `WortiseSDK` desde 1.8.1, el framework de ATT, el identificador de Google y los 59 identificadores públicos SKAdNetwork de la [guía de iOS](https://docs.wortise.com/ios-sdk/sdk-integration/).

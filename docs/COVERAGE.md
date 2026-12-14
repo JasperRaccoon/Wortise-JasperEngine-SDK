@@ -1,6 +1,6 @@
 # Matriz de cobertura
 
-Generada con `python3 tools/coverage.py --write`. Cada fila representa un callback de los SDK nativos.
+Generada con `python3 tools/coverage.py --write`. Cada fila representa un callback de anuncios de los SDK nativos.
 La comprobación estática compara los métodos implementados con esta lista. Con `--android` y `--ios`
 también contrasta las interfaces públicas del AAR y el XCFramework. Ver [pruebas](TESTS.md)
 para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas de anuncios.
@@ -31,7 +31,7 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
 | Rewarded | `onRewardedImpression` | `didImpress(rewardedAd:…)` | impression |
 | Rewarded | `onRewardedClicked` | `didClick(rewardedAd:…)` | clicked |
 | Rewarded | `onRewardedRevenuePaid` | `didPayRevenue(rewardedAd:…)` | revenue |
-| Rewarded | `onRewardedCompleted` | `didComplete(rewardedAd:…)` | completed → rewarded if success |
+| Rewarded | `onRewardedCompleted` | `didComplete(rewardedAd:…)` | completed → rewarded si hay éxito |
 | Banner | `onBannerLoaded` | `didLoad(bannerAd:…)` | loaded |
 | Banner | `onBannerFailedToLoad` | `didFailToLoad(bannerAd:…)` | failed / load |
 | Banner | `onBannerImpression` | `didImpress(bannerAd:…)` | impression |
@@ -45,11 +45,17 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
 
 ## Operaciones y límites
 
+Se comprueban las 27 funciones públicas de Lua, las 24 operaciones de puente y las firmas
+de inicio y consentimiento. Algunas operaciones son específicas de una plataforma. El resto
+de la API Lua administra la disponibilidad del plugin y las suscripciones.
+
 | Área | Android | iOS | Superficie Lua |
 |---|---|---|---|
+| Integración con JasperEngine | JasperNative | JasperNative | available, on, off |
 | Inicio y espera | WortiseSdk | WortiseAds.shared | initialize, wait, status, initialized |
 | Ajustes antes de iniciar | AdSettings, WortiseLog | WAAdSettings, WortiseLog | appKey, test, childDirected, maxAdContentRating, logLevel |
-| CMP | requestIfRequired, request, edit, addListener | request(ifRequired:), request, add(delegate:) | requestConsent, getConsent, consent, consentChanged |
+| CMP | requestIfRequired, request, edit | request(ifRequired:), request | requestConsent, getConsent, consent |
+| Cambio de consentimiento | ConsentManager.addListener | WAConsentDelegate.didConsentChange | consentChanged |
 | ATT | unsupported | ATTrackingManager | requestTracking, tracking |
 | Ubicación | Activity.requestPermissions | unsupported | requestLocation, location |
 | Datos opcionales | AdSettings, DataManager | unsupported | setUserData, getUserData, clearUserData, addEmail |

@@ -5,6 +5,7 @@ Plugin nativo con una API Lua para Android e iOS. Incluye App Open, banner, inte
 - [Instalación, perfiles y compilación](docs/INTEGRATION.md)
 - [Referencia de Lua y eventos](docs/API.md)
 - [Matriz comprobable de callbacks](docs/COVERAGE.md)
+- [Android Release, Billing y mediación](docs/ANDROID_RELEASE.md)
 - [Pruebas reproducibles y límites](docs/TESTS.md)
 - [Guía para agentes](llms.txt) y [decisiones de integración](docs/DESIGN.md)
 

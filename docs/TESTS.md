@@ -10,11 +10,22 @@
 | Android API 34 x86_64 | Puente Java real del motor, entrada por reflexión, serialización, 35 listeners, construcción de los cinco formatos, eventos, privacidad, pausa, destrucción y renderizado Native | El APK de pruebas elimina INTERNET. Los callbacks se inyectan con fixtures locales. |
 | iOS Simulator 26.5 arm64 | Puente Objective-C real, clase y selector de entrada, 35 métodos delegados, cinco formatos, privacidad, pausa, destrucción y renderizado Native | El runner no pide anuncios, red, consentimiento ni ATT. Usa datos sintéticos. |
 | Xcode 26.6 para iPhone | Enlace del producto WortiseSDK con sus adaptadores en arm64 de dispositivo | Compilación sin firma. No equivale a instalar en un iPhone. |
-| Juego de ejemplo exportado | Prueba del recorrido desde Lua hacia el plugin real y de vuelta, con `WortiseProbe` | La carga se comprueba antes del inicio para verificar la protección sin pedir inventario. |
+| Juego de ejemplo exportado | Detección del plugin, lectura de estado, respuesta del comando y entrega del evento nativo a Lua con `WortiseProbe` | La carga se comprueba antes del inicio para verificar la protección sin pedir inventario. |
 
 Los runners móviles usan las dependencias oficiales. Solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas comprueban los 35 métodos por plataforma. Android invoca cada método de listener por reflexión con datos de control. iOS verifica los 35 selectores y llama a 29 métodos de delegado. Para los cinco avisos de ingresos y la finalización rewarded, iOS prueba la conversión de valores que usan los delegados porque `WARevenueData` y `WAReward` no tienen inicializador público. Las pruebas de clic inyectan una notificación en el listener sin interactuar con ningún anuncio.
 
 Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que reconocen cambios de márgenes sin cambiar su tamaño y vuelven a retirarse. En Play se puede elegir un [resultado simulado](API.md#casos-de-prueba-sin-red-en-el-editor) para probar fallos y recompensas tardías.
+
+## Resultados de la verificación del 14 de diciembre de 2026 UTC
+
+- JasperEngine nightly-20261213 creó el proyecto, ejecutó Play y exportó las dos plataformas. Se verificaron los manifiestos fusionados general, mixed con valores de CI y children sin AD_ID.
+- Android API 34 x86_64 ejecutó el runner con ambos artefactos, general y Families. Gradle compiló el módulo Debug y Release. El APK Debug del juego exportado confirmó `WortiseProbe PASS android`.
+- Se reprodujeron ocho avisos de clases ausentes en R8 combinando el SDK original con RevenueCat 11.10.0 y Play Billing 9.1.0. Los [APK Release corregidos](ANDROID_RELEASE.md) se generaron con cero clases ausentes. El de arm64 quedó sin firma y el de x86_64, firmado solo para el emulador con la clave de depuración, confirmó `WortiseProbe PASS android`. Se verificaron las siete definiciones de adaptadores de Google en los DEX y las dos anotaciones de Pangle. Los tres avisos Kotlin de Companion siguen visibles.
+- En un segundo proyecto general sin compras, R8 conservó los siete adaptadores y no informó de clases ausentes. El árbol de dependencias de Release no incluía RevenueCat ni Billing.
+- Xcode 26.6 compiló el runner y el juego. El simulador iOS 26.5 arm64 confirmó `WortiseProbe PASS ios`. Ambos productos enlazaron para iPhone arm64 sin firma.
+- Pasaron los tests de Python y Lua 5.4 y la comparación de las 35 firmas con los AAR de Android 1.8.0 y 1.8.1 y la interfaz Swift 1.8.1.
+
+Estas pruebas del repositorio no acreditan el funcionamiento de una red de mediación, el resultado de un diálogo real de privacidad, una impresión facturable ni una presentación en dispositivos físicos. Para validar una integración concreta aplica la [lista de QA](#lista-para-qa-con-unidades-de-prueba).
 
 ## Pruebas rápidas
 
@@ -68,7 +79,7 @@ El runner importa JasperNative.h y compila JasperNative.m. `Capture.m` registra 
 
 ## Exportación real de JasperEngine
 
-En Linux con el editor nightly-20261213 y Xvfb, usa una carpeta de prueba nueva por ejecución. Se usa MCP por stdio con HOME aislado. El script crea únicamente el proyecto de prueba y utiliza los identificadores públicos de muestra incluidos en los runners.
+En Linux con el editor nightly-20261213, usa una carpeta de prueba nueva por ejecución. El script arranca el editor con `--headless` y usa MCP por stdio con HOME aislado. Crea únicamente el proyecto de prueba y utiliza los identificadores públicos de muestra incluidos en los runners.
 
 ```sh
 python3 tests/engine.py "$EDITOR" "$SCRATCH" --audience general
@@ -85,18 +96,19 @@ Para compilar el juego completo en el emulador de Android
 
 ```sh
 (cd "$SOURCE/workspaces/androidstudio" && JASPERENGINE_ANDROID_ABIS=x86_64 JASPERENGINE_ANDROID_JOBS=4 gradle :app:assembleDebug)
+python3 tests/probe.py --android-apk "$SOURCE/workspaces/androidstudio/app/build/outputs/apk/debug/app-debug.apk"
 ```
 
 En Mac usa el directorio fuente exportado completo y ejecuta
 
 ```sh
-cd "$SOURCE/workspaces/xcode"
-xcodebuild -project JasperEngine.xcodeproj -scheme 'JasperEngine iOS' \
+(cd "$SOURCE/workspaces/xcode" && xcodebuild -project JasperEngine.xcodeproj -scheme 'JasperEngine iOS' \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$PWD/build/data" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+  -derivedDataPath "$PWD/build/data" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build)
+python3 tests/probe.py --ios-app "$SOURCE/workspaces/xcode/build/data/Build/Products/Debug-iphonesimulator/JasperEngine.app"
 ```
 
-El destino `generic/platform=iOS` comprueba el enlace arm64 de dispositivo. Instala el juego de prueba solo en un emulador o simulador propio y comprueba la salida `WortiseProbe PASS android` o `WortiseProbe PASS ios` del proceso. Un resultado en Play con el mock no representa esta prueba.
+El destino `generic/platform=iOS` comprueba el enlace arm64 de dispositivo. Para ejecutar `tests/probe.py`, conserva `ANDROID_SERIAL` o `SIMULATOR_UDID` del apartado correspondiente con el dispositivo virtual arrancado. El script valida el paquete de prueba, el ID público de Google y los dos archivos Lua empaquetados antes de instalar. Sustituye la app de prueba `io.jasper.wortise.probe`, busca `WortiseProbe PASS android` o `WortiseProbe PASS ios` del proceso y detiene el juego. Un resultado en Play con el mock no representa esta prueba.
 
 ## Lista para QA con unidades de prueba
 

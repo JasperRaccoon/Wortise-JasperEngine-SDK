@@ -59,7 +59,7 @@ Llama desde una vista activa y sin otro diálogo. `requestConsent` debe completa
 | `W.requestConsent({edit=true}, cb)` | Usa `ConsentManager.edit` de Android. No combinar con force. En iOS usa force. |
 | `W.getConsent(cb)` | `{finished, exists, canCollectData, canRequestPersonalizedAds}`. finished se refiere al flujo de este proceso. Nunca devuelve cadenas de consentimiento en bruto. |
 | `W.requestTracking(cb)` | Opcional en iOS. Tras el CMP y antes de la primera carga. Requiere la descripción de uso en Info.plist y una aplicación activa. Devuelve `{status}` con authorized, denied, restricted, notDetermined o unknown. No expone el IDFA. |
-| `W.requestLocation(cb)` | Solo Android general. Requiere el permiso de datos, la declaración de ambos permisos de ubicación en el manifiesto del juego y una llamada explícita. Devuelve `{coarse, fine}` con booleanos. Nunca devuelve coordenadas. |
+| `W.requestLocation(cb)` | Solo Android general. Requiere el CMP finalizado, `canCollectData=true`, la declaración de ambos permisos de ubicación en el manifiesto del juego y una llamada explícita. Devuelve `{coarse, fine}` con booleanos. Nunca devuelve coordenadas. |
 
 Si el sistema aún está cerrando otro prompt, espera a que el juego recupere el foco antes de reintentar un `busy`. Una pantalla completa activa impide abrir privacidad. Antes de invalidar anuncios, termina cualquier transacción pendiente de recompensa.
 

@@ -3,11 +3,28 @@
 local Probe = { properties = {} }
 function Probe:init()
     local W = require("wortise")
-    local function fail(code) wortiseProbeResult = code or "FAIL" end
+    wortiseProbeResult = nil
+    local function fail(code)
+        wortiseProbeResult = code or "FAIL"
+        Log.print("WortiseProbe FAIL")
+    end
+    if not W.available() then return fail("unavailable") end
+    local platform, rejected, notified = nil, false, false
+    local function checkBridge()
+        -- Responses and events travel through separate queues. Accept either order.
+        if platform and rejected and notified and not wortiseProbeResult then
+            wortiseProbeResult = "PASS"
+            Log.print("WortiseProbe PASS " .. platform)
+        end
+    end
     local granted, closed = 0, false
     self.listener = W.on(function(e)
         if e.slot ~= "probe" then return end
-        if e.type == "loaded" then
+        if e.type == "error" then
+            if e.op ~= "load" or e.code ~= "not_initialized" then return fail(e.code) end
+            notified = true
+            checkBridge()
+        elseif e.type == "loaded" then
             W.show(e.slot, function(_, _, code) if code then fail(code) end end)
         elseif e.type == "rewarded" and e.reward.success then
             granted = granted + 1
@@ -22,13 +39,14 @@ function Probe:init()
     W.status(function(status, _, code)
         if code or not status then return fail(code) end
         if not status.mock then
-            if status.ready then return fail("expected_clean_start") end
+            if status.ready ~= false or status.sdkReady ~= false then return fail("expected_clean_start") end
+            platform = status.platform
             W.isLoaded("probe", function(loaded, _, stateError)
                 if stateError or loaded ~= false then return fail(stateError) end
                 W.load({slot="probe", format="banner"}, function(_, _, gateError)
                     if gateError ~= "not_initialized" then return fail(gateError) end
-                    wortiseProbeResult = "PASS"
-                    Log.print("WortiseProbe PASS " .. status.platform)
+                    rejected = true
+                    checkBridge()
                 end)
             end)
             return

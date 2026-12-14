@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/native/Wortise"
 OUT = ROOT / "docs/COVERAGE.md"
 FORMATS = ["AppOpen", "Interstitial", "Rewarded", "Banner", "Native"]
+OPERATIONS = {
+    "initialize", "status", "wait", "requestConsent", "requestTracking", "requestLocation",
+    "getConsent", "getUserData", "setUserData", "addEmail", "clearUserData", "load", "state",
+    "assets", "show", "tryToShow", "hide", "pause", "resume", "isLoaded", "isDestroyed",
+    "setRefresh", "destroy", "destroyAll",
+}
+LOCAL = {"available", "on", "off"}
 # Android suffix, Swift method, Lua event
 EVENTS = [
     ("Loaded", "didLoad", "loaded"),
@@ -21,7 +28,7 @@ EVENTS = [
     ("Impression", "didImpress", "impression"),
     ("Clicked", "didClick", "clicked"),
     ("RevenuePaid", "didPayRevenue", "revenue"),
-    ("Completed", "didComplete", "completed → rewarded if success"),
+    ("Completed", "didComplete", "completed → rewarded si hay éxito"),
 ]
 
 
@@ -41,19 +48,30 @@ def compare(source, expected, actual):
         raise SystemExit(f"{source} mismatch. Missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
 
 
+def expect(source, content, signatures):
+    for signature in signatures:
+        if signature not in content:
+            raise SystemExit(f"{source} missing {signature}")
+
+
 def check_sources():
     java = (PLUGIN / "android/WortiseSlot.java").read_text()
     swift = (PLUGIN / "ios/WortiseSlot.swift").read_text()
     compare("Android listener", {row[1] for row in rows()}, set(re.findall(r"@Override public void (on\w+)\(", java)))
     compare("Swift delegate", {row[2] for row in rows()}, set(re.findall(r"func (did\w+\(\w+Ad)[: ]", swift)))
+    lua = (ROOT / "lua/wortise.lua").read_text()
+    compare("Lua API", OPERATIONS | LOCAL, set(re.findall(r"^function W\.(\w+)\(", lua, re.M)))
+    compare("Lua commands", OPERATIONS, set(re.findall(r'invoke\("(\w+)"', lua)))
     for plat, ext in (("android", "java"), ("ios", "swift")):
         bridge = (PLUGIN / plat / ("Wortise." + ext)).read_text()
-        for op in ("initialize", "status", "wait", "requestConsent", "requestTracking", "requestLocation",
-                   "getConsent", "getUserData", "setUserData", "addEmail", "clearUserData", "load", "state",
-                   "assets", "show", "tryToShow", "hide", "pause", "resume", "isLoaded", "isDestroyed",
-                   "setRefresh", "destroy", "destroyAll"):
-            if '"' + op + '"' not in bridge or '"' + op + '"' not in (ROOT / "lua/wortise.lua").read_text():
-                raise SystemExit(f"Missing operation {op} on {plat}")
+        expect(plat, bridge, ['"' + op + '"' for op in OPERATIONS])
+        expect(plat, bridge, ['"consent"', '"consentChanged"', '"initialized"'])
+        if plat == "android":
+            expect(plat, bridge, ["ConsentManager.addListener(", "ConsentManager.requestIfRequired(",
+                                  "ConsentManager.request(", "ConsentManager.edit(", "WortiseSdk.wait("])
+        else:
+            expect(plat, bridge, ["func didConsentChange(", "WAConsentManager.shared.add(delegate:",
+                                  "WAConsentManager.shared.request(ifRequired:", "WortiseAds.shared.wait"])
 
 
 def check_android(path):
@@ -68,6 +86,12 @@ def check_android(path):
         api = subprocess.check_output(["javap", "-public", "-classpath", str(jar), *types], text=True)
         methods = set(re.findall(r" public (?:abstract |default )?void (on\w+)\(", api))
         compare("Android SDK", methods, {row[1] for row in rows()})
+        privacy = subprocess.check_output(["javap", "-public", "-classpath", str(jar),
+                                           "com.wortise.ads.WortiseSdk", "com.wortise.ads.consent.ConsentManager"],
+                                          text=True)
+        expect("Android SDK", privacy, ["void initialize(", "void wait(", "boolean isReady()",
+                                        "void addListener(", "void edit(", "void request(", "void requestIfRequired(",
+                                        "boolean canCollectData(", "boolean canRequestPersonalizedAds("])
 
 
 def check_ios(path):
@@ -77,12 +101,15 @@ def check_ios(path):
         block = api.split("public protocol WA" + fmt + "Delegate {", 1)[1].split("\n}", 1)[0]
         methods.update(re.findall(r"func (\w+\(\w+)", block))
     compare("Swift SDK", methods, {row[2] for row in rows()})
+    expect("Swift SDK", api, ["func initialize(assetKey:", "func wait(_ delegate:", "var isReady:",
+                              "func didConsentChange(_ data:", "func add(delegate:", "func request(_ controller:",
+                              "func request(ifRequired controller:", "var canCollectData:", "var canRequestPersonalizedAds:"])
 
 
 def render():
     text = """# Matriz de cobertura
 
-Generada con `python3 tools/coverage.py --write`. Cada fila representa un callback de los SDK nativos.
+Generada con `python3 tools/coverage.py --write`. Cada fila representa un callback de anuncios de los SDK nativos.
 La comprobación estática compara los métodos implementados con esta lista. Con `--android` y `--ios`
 también contrasta las interfaces públicas del AAR y el XCFramework. Ver [pruebas](TESTS.md)
 para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas de anuncios.
@@ -95,11 +122,17 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
     return text + """
 ## Operaciones y límites
 
+Se comprueban las 27 funciones públicas de Lua, las 24 operaciones de puente y las firmas
+de inicio y consentimiento. Algunas operaciones son específicas de una plataforma. El resto
+de la API Lua administra la disponibilidad del plugin y las suscripciones.
+
 | Área | Android | iOS | Superficie Lua |
 |---|---|---|---|
+| Integración con JasperEngine | JasperNative | JasperNative | available, on, off |
 | Inicio y espera | WortiseSdk | WortiseAds.shared | initialize, wait, status, initialized |
 | Ajustes antes de iniciar | AdSettings, WortiseLog | WAAdSettings, WortiseLog | appKey, test, childDirected, maxAdContentRating, logLevel |
-| CMP | requestIfRequired, request, edit, addListener | request(ifRequired:), request, add(delegate:) | requestConsent, getConsent, consent, consentChanged |
+| CMP | requestIfRequired, request, edit | request(ifRequired:), request | requestConsent, getConsent, consent |
+| Cambio de consentimiento | ConsentManager.addListener | WAConsentDelegate.didConsentChange | consentChanged |
 | ATT | unsupported | ATTrackingManager | requestTracking, tracking |
 | Ubicación | Activity.requestPermissions | unsupported | requestLocation, location |
 | Datos opcionales | AdSettings, DataManager | unsupported | setUserData, getUserData, clearUserData, addEmail |
@@ -136,4 +169,5 @@ if __name__ == "__main__":
         OUT.write_text(render())
     if OUT.read_text() != render():
         raise SystemExit("Stale coverage matrix. Run tools/coverage.py --write")
-    print(f"PASS {len(list(rows()))} callbacks per platform")
+    print(f"PASS {len(list(rows()))} ad callbacks per platform, {len(OPERATIONS)} commands, "
+          f"{len(OPERATIONS | LOCAL)} Lua functions")
