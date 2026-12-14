@@ -45,12 +45,20 @@ class InstallTests(unittest.TestCase):
         install.install(self.project)
         self.assertTrue((self.project / "wortise.lua").exists())
         self.assertIn("com.wortise:android-sdk:1.8.0", self.manifest.read_text())
+        self.assertIn("exclude group: 'com.pangle.global', module: 'tiktok-business-android-sdk-comp'", self.manifest.read_text())
+        rules = self.folder / "android/proguard-rules.pro"
+        self.assertEqual([line for line in rules.read_text().splitlines() if not line.startswith("#")], [
+            "-dontwarn com.bytedance.sdk.openadsdk.core.model.NetExtParams$RenderType",
+            "-dontwarn com.bytedance.sdk.openadsdk.core.settings.TTSdkSettings$FETCH_REQUEST_SOURCE",
+        ])
         for profile in ("mixed", "children"):
             install.install(self.project, audience=profile, force=True)
             data = self.manifest.read_text()
             self.assertIn("com.wortise:android-sdk-families:1.8.1", data)
             self.assertNotIn("com.wortise:android-sdk:", data)
             self.assertNotIn("bytedance", data)
+            self.assertNotIn("tiktok-business", data)
+            self.assertNotIn("-dontwarn", rules.read_text())
             self.assertEqual('tools:node="remove"' in data, profile == "children")
             self.assertIn(">" + profile + "<", (self.folder / "android/res/values/wortise.xml").read_text())
 

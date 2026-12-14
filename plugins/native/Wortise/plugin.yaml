@@ -7,7 +7,8 @@ values:
   - {name: GOOGLE_APP_ID_IOS, required: true, platforms: [ios], description: "Google App ID from the Wortise dashboard (iOS)"}
 android:
   gradle_dependencies:
-    - "com.wortise:android-sdk:1.8.0"
+    # Keep Pangle ads. The optional TikTok App Events 1.6.1 tracker calls removed Billing APIs.
+    - "api('com.wortise:android-sdk:1.8.0') { exclude group: 'com.pangle.global', module: 'tiktok-business-android-sdk-comp' }"
   gradle_repositories:
     - "https://maven.wortise.com/artifactory/public"
     - "https://artifact.bytedance.com/repository/pangle"

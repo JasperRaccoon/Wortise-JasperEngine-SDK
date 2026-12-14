@@ -29,9 +29,11 @@ def lua_dir(project, override):
 
 def configure(manifest, audience, platform):
     if audience != "general":
-        manifest = manifest.replace("com.wortise:android-sdk:1.8.0", "com.wortise:android-sdk-families:1.8.1")
-        manifest = "\n".join(line for line in manifest.split("\n")
-                             if "artifact.bytedance.com" not in line and "artifactory.bidmachine.io" not in line)
+        manifest = "\n".join(
+            '    - "com.wortise:android-sdk-families:1.8.1"' if "com.wortise:android-sdk:" in line else line
+            for line in manifest.split("\n")
+            if not any(item in line for item in ("artifact.bytedance.com", "artifactory.bidmachine.io", "# Keep Pangle"))
+        )
     if audience == "children":
         removal = ('  manifest_xml: |\n'
                    '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>\n')
@@ -62,6 +64,8 @@ def install(project, lua=None, audience="general", google_from_env=None, force=F
             data = configure(data.decode(), audience, google_from_env).encode()
         elif path.name == "wortise.xml":
             data = data.replace(b">general<", b">" + audience.encode() + b"<")
+        elif path.name == "proguard-rules.pro" and audience != "general":
+            data = b"# The Families artifact does not include Pangle.\n"
         files[rel] = data
     changes = {}
     for rel, data in files.items():

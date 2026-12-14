@@ -22,7 +22,13 @@ android {
     }
 }
 dependencies {
-    implementation project.hasProperty('families') ? 'com.wortise:android-sdk-families:1.8.1' : 'com.wortise:android-sdk:1.8.0'
+    if (project.hasProperty('families')) {
+        implementation 'com.wortise:android-sdk-families:1.8.1'
+    } else {
+        implementation('com.wortise:android-sdk:1.8.0') {
+            exclude group: 'com.pangle.global', module: 'tiktok-business-android-sdk-comp'
+        }
+    }
 }
 
 // Capture only the C++ endpoint on the isolated x86_64 emulator.

@@ -16,6 +16,7 @@ parser.add_argument("editor", type=Path)
 parser.add_argument("work", type=Path)
 parser.add_argument("--audience", default="general", choices=["general", "mixed", "children"])
 parser.add_argument("--ci-samples", action="store_true", help="Exercise --google-from-env with public Google samples")
+parser.add_argument("--revenuecat", action="store_true", help="Add RevenueCat 11.10.0 and its transitive Play Billing 9.1.0")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir(parents=True, exist_ok=True)
@@ -95,6 +96,20 @@ try:
         values["native_plugins.Wortise.GOOGLE_APP_ID_ANDROID"] = android
         values["native_plugins.Wortise.GOOGLE_APP_ID_IOS"] = ios
     subprocess.run(install, env=dict(env, GOOGLE_APP_ID_ANDROID=android, GOOGLE_APP_ID_IOS=ios), check=True)
+    if args.revenuecat:
+        billing = project / "plugins/native/ProbeBilling"
+        (billing / "android").mkdir(parents=True)
+        (billing / "plugin.yaml").write_text(
+            'schemaVersion: 1\nname: ProbeBilling\nversion: 1.0.0\nandroid:\n'
+            '  gradle_dependencies: ["com.revenuecat.purchases:purchases:11.10.0"]\n')
+        # A separate, reachable plugin. Never configure a store, fetch products or make purchases.
+        (billing / "android/ProbeBilling.java").write_text(
+            'package io.jasper.probebilling;\n'
+            'import com.revenuecat.purchases.Purchases;\n'
+            'public final class ProbeBilling {\n'
+            '    public static boolean isConfigured() { return Purchases.isConfigured(); }\n'
+            '    public static String version() { return Purchases.getFrameworkVersion(); }\n'
+            '}\n')
     tool("set_project_settings", values=values)
     listed = tool("native_plugins", action="list")
     assert not listed["missing_values"] and not listed["conflicts"]
@@ -124,7 +139,13 @@ try:
     xcode = output / "workspaces/xcode"
     assert (gradle / "np-Wortise/build.gradle").is_file()
     assert "io.jasper.wortise.Wortise" in next(gradle.rglob("JasperNativeRegistry.java")).read_text()
-    assert "com.wortise:android-sdk" in (gradle / "nativeplugins/build.gradle").read_text()
+    deps = (gradle / "nativeplugins/build.gradle").read_text()
+    assert "com.wortise:android-sdk" in deps
+    assert ("exclude group: 'com.pangle.global', module: 'tiktok-business-android-sdk-comp'" in deps) == (args.audience == "general")
+    if args.revenuecat:
+        assert "com.revenuecat.purchases:purchases:11.10.0" in deps
+    consumer = (gradle / "np-Wortise/generated/consumer-rules.pro").read_text()
+    assert ("NetExtParams$RenderType" in consumer) == (args.audience == "general")
     pbx = (xcode / "JasperEngine.xcodeproj/project.pbxproj").read_text()
     for needle in ["Wortise.swift", "WortiseSlot.swift", "WortiseViews.swift", "wortise-ios-sdk-spm", "WortiseSDK"]:
         assert needle in pbx, needle
