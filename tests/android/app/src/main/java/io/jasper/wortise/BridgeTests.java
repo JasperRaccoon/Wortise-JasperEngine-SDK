@@ -3,6 +3,10 @@ package io.jasper.wortise;
 import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.jaspergameengine.bridge.JasperNative;
 import com.wortise.ads.AdError;
 import com.wortise.ads.AdValue;
@@ -79,7 +83,7 @@ public final class BridgeTests extends Activity {
             check(JasperNative.has("Wortise", "invoke"), "registry");
             JSONObject status = new JSONObject(invoke("status"));
             check(status.getString("platform").equals("android") && !status.getBoolean("ready")
-                    && status.getBoolean("test") && !status.getBoolean("mock"), "status");
+                    && !status.getBoolean("sdkReady") && status.getBoolean("test") && !status.getBoolean("mock"), "status");
             check(invoke("initialize", "appKey", "").equals("!bad_args"), "invalid key");
             check(invoke("initialize", "appKey", "editor", "mock", true).equals("!mock_disabled"), "mock refused");
             check(invoke("getUserData").equals("!not_initialized"), "profile gate");
@@ -130,12 +134,24 @@ public final class BridgeTests extends Activity {
         b.setRefresh(90);
         check(b.banner.getAutoRefreshTime() == 90000, "refresh milliseconds");
         b.onBannerLoaded(b.banner);
-        check(b.available() && b.show(this, false), "banner");
+        check(b.available() && !b.destroyed() && b.show(this, false), "banner");
+        View host = (View)b.banner.getParent();
+        int layouts = count("layout");
+        for (int inset : new int[]{17, 29}) {
+            ViewCompat.dispatchApplyWindowInsets(host, new WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, inset, 0, 0)).build());
+            host.measure(View.MeasureSpec.makeMeasureSpec(((View)host.getParent()).getWidth(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            host.layout(0, 0, host.getMeasuredWidth(), host.getMeasuredHeight());
+            check(b.state().get("insetPx").equals(inset), "inset update");
+        }
+        check(count("layout") >= layouts + 2, "layout events on inset change");
         b.setPaused(true);
         b.setPaused(false);
         b.onBannerImpression(b.banner);
         b.hide();
         b.destroy();
+        check(b.destroyed() && !b.available(), "destroyed state");
         b.onBannerLoaded(null);
         check(count("loaded") == 1 && count("hidden") == 1, "stale banner");
         check(((android.view.ViewGroup)findViewById(android.R.id.content)).getChildCount() == initial, "views released");
@@ -183,7 +199,52 @@ public final class BridgeTests extends Activity {
         }
         WortiseSlot manager = slot("appOpen", "managed", true);
         manager.destroy();
+        manager = slot("appOpen", "managed", true);
+        check(!manager.destroyed(), "manager recreated after consent");
+        manager.destroy();
         check(Wortise.slots.isEmpty() && ((android.view.ViewGroup)findViewById(android.R.id.content))
                 .getChildCount() == initial, "extra formats released");
+        checkCallbacks();
+    }
+
+    // Invoke the public listener methods with local values. No clicks or requests go to an ad.
+    private void checkCallbacks() throws Exception {
+        int seen = 0;
+        for (Class<?> listener : WortiseSlot.class.getInterfaces()) {
+            String format = listener.getDeclaringClass().getSimpleName().replaceFirst("Ad(Loader)?$", "");
+            for (java.lang.reflect.Method method : listener.getDeclaredMethods()) {
+                if (!method.getName().startsWith("on") || method.isSynthetic()) continue;
+                WortiseSlot s = slot(Character.toLowerCase(format.charAt(0)) + format.substring(1));
+                String name = method.getName().substring(2 + format.length());
+                String expected = (String)Wortise.map("Clicked", "clicked", "Impression", "impression",
+                        "Loaded", "loaded", "Dismissed", "dismissed", "Shown", "shown",
+                        "FailedToShow", "failed", "FailedToLoad", "failed",
+                        "Completed", "rewarded", "RevenuePaid", "revenue").get(name);
+                Object[] values = new Object[method.getParameterCount()];
+                for (int p = 0; p < values.length; p++) {
+                    Class<?> type = method.getParameterTypes()[p];
+                    if (type == AdError.class) values[p] = AdError.NO_FILL;
+                    if (type == RevenueData.class)
+                        values[p] = new RevenueData(new AdValue("EUR", AdValue.Precision.PRECISE, 0.25), "test");
+                    if (type == Reward.class) values[p] = new Reward(1, "token", true);
+                    if (type == NativeAd.class) values[p] = new NativeAd(new NativeAd.Builder());
+                }
+                int before = events.size();
+                method.invoke(s, values);
+                JSONObject event = events.get(events.size() - 1);
+                check(events.size() > before && expected.equals(event.optString("type"))
+                        && s.id.equals(event.optString("slot")) && s.format.equals(event.optString("format")), name);
+                if (expected.equals("failed"))
+                    check(event.getString("phase").equals(name.endsWith("Load") ? "load" : "show"), name);
+                if (expected.equals("revenue"))
+                    check("precise".equals(event.getJSONObject("revenue").getString("precision")), name);
+                s.destroy();
+                for (Object value : values) {
+                    if (value instanceof NativeAd && !name.equals("Loaded")) ((NativeAd)value).destroy();
+                }
+                seen++;
+            }
+        }
+        check(seen == 35 && balance == 0 && Wortise.slots.isEmpty(), "callback coverage");
     }
 }

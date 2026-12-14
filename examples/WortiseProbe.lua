@@ -4,14 +4,16 @@ local Probe = { properties = {} }
 function Probe:init()
     local W = require("wortise")
     local function fail(code) wortiseProbeResult = code or "FAIL" end
-    local granted = 0
+    local granted, closed = 0, false
     self.listener = W.on(function(e)
         if e.slot ~= "probe" then return end
         if e.type == "loaded" then
             W.show(e.slot, function(_, _, code) if code then fail(code) end end)
         elseif e.type == "rewarded" and e.reward.success then
             granted = granted + 1
-        elseif e.type == "dismissed" then
+        elseif e.type == "dismissed" then closed = true
+        end
+        if closed and granted > 0 and (e.type == "dismissed" or e.type == "rewarded") then
             W.destroy(e.slot, function(ok)
                 wortiseProbeResult = ok and granted == 1 and "PASS" or "FAIL"
             end)
@@ -35,7 +37,7 @@ function Probe:init()
             if initError then return fail(initError) end
             W.requestConsent(function(_, _, cmpError)
                 if cmpError then return fail(cmpError) end
-                W.load({slot="probe", format="rewarded"}, function(_, _, loadError)
+                W.load({slot="probe", format="rewarded", mockOutcome="lateReward"}, function(_, _, loadError)
                     if loadError then fail(loadError) end
                 end)
             end)

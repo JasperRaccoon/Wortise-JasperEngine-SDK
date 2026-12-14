@@ -26,8 +26,12 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     var consumed: Bool { closed && !options.autoReload }
     private var live: Bool { sdk.slots[options.id] === self }
     private var visible: Bool { overlay?.isHidden == false }
+    var destroyed: Bool {
+        guard live else { return true }
+        return manager?.isDestroyed ?? fullscreen?.isDestroyed ?? loader?.isDestroyed ?? banner?.isDestroyed ?? false
+    }
     var available: Bool {
-        if requested || shown || consumed { return false }
+        if requested || shown || consumed || destroyed { return false }
         return manager?.isAvailable ?? fullscreen?.isAvailable ?? loaded
     }
     private var isShowing: Bool { manager?.isShowing ?? fullscreen?.isShowing ?? false }
@@ -182,7 +186,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
 
     func state() -> WFields {
         var result: WFields = [
-            "slot": options.id, "format": options.format, "loaded": available,
+            "slot": options.id, "format": options.format, "loaded": available, "destroyed": destroyed,
             "loading": loading || banner?.isLoading == true, "showing": visible || shown || isShowing,
             "cooldownRemainingMs": cooldown, "inCooldown": cooldown > 0,
             "managed": options.managed, "autoReload": options.autoReload
@@ -327,18 +331,23 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     }
 
     private func paid(_ data: WARevenueData) {
+        recordRevenue(value: data.revenue.value, currency: data.revenue.currency,
+                      precision: data.revenue.precision, source: data.source)
+    }
+
+    func recordRevenue(value: Double, currency: String?, precision: WAAdValue.Precision?, source: String?) {
         dispatch { slot in
-            var value: WFields = ["value": data.revenue.value]
-            value["currency"] = data.revenue.currency
-            value["source"] = data.source
-            switch data.revenue.precision {
-            case .estimated?: value["precision"] = "estimated"
-            case .precise?: value["precision"] = "precise"
-            case .publisherDefined?: value["precision"] = "publisher_defined"
+            var revenue: WFields = ["value": value]
+            revenue["currency"] = currency
+            revenue["source"] = source
+            switch precision {
+            case .estimated?: revenue["precision"] = "estimated"
+            case .precise?: revenue["precision"] = "precise"
+            case .publisherDefined?: revenue["precision"] = "publisher_defined"
             default: break
             }
             var e = slot.state()
-            e["revenue"] = value
+            e["revenue"] = revenue
             Wortise.emit("revenue", e)
         }
     }

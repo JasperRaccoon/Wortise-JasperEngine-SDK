@@ -46,7 +46,7 @@ La primera llamada inicia el SDK. Repetirla con la misma configuración espera l
 |---|---|
 | `W.initialize(config, cb)` | Estado cuando termina la inicialización. También emite `initialized` una vez. |
 | `W.wait(cb)` | Estado tras finalizar la inicialización ya iniciada. Antes de iniciar devuelve `not_initialized`. |
-| `W.status(cb)` | Tabla con `platform` (android, ios, editor), `mock`, `version` del SDK, `initialized`, `ready`, `test`, `childDirected`, `maxAdContentRating` y `consentFinished`. Incluye `audience` en Android y `tracking` en iOS. |
+| `W.status(cb)` | Tabla con `platform` (android, ios, editor), `mock`, `version`, `initialized`, `sdkReady` (isReady del proveedor), `ready` (callback de inicio completado), `test`, `childDirected`, `maxAdContentRating` y `consentFinished`. Incluye `audience` en Android y `tracking` en iOS. |
 
 ## Privacidad
 
@@ -97,6 +97,20 @@ Los nombres de formato son sensibles a mayúsculas. Cada carga recibe `slot`, `f
 
 Una carga duplicada de un slot disponible o en curso devuelve `busy`. Tras consumir un fullscreen, una nueva carga crea otro objeto. Un cambio de unidad u opciones en el mismo slot sustituye al objeto anterior. El puente descarta callbacks de objetos retirados. Evita sustituir una recompensa cuyo resultado siga pendiente. La carga inicial de una vista no la hace visible. Usa `show` al recibir `loaded`.
 
+### Casos de prueba sin red en el editor
+
+Para Play, llama a `W.initialize({appKey="editor", mock=true, test=true}, cb)` y después a `W.requestConsent`. El mock contesta sin abrir formularios. El campo opcional `mockOutcome` de `W.load` permite probar las siguientes rutas. En Android e iOS, incluirlo devuelve `mock_disabled` al validar la carga.
+
+| Valor | Secuencia simulada |
+|---|---|
+| Omitido | Carga y presentación correctas. En rewarded se concede el premio antes de cerrar. |
+| `noFill` | `failed` de carga con `NO_FILL`. |
+| `showFailed` | `loaded` seguido de `failed` de presentación con `RENDER_ERROR` al llamar a `show`. |
+| `dismissed` | Solo rewarded. Finalización sin éxito y cierre sin premio. |
+| `lateReward` | Solo rewarded. `dismissed` seguido de `completed` y `rewarded`. |
+
+El mock reproduce el orden de eventos con una cola local. No simula la duración de los anuncios, los tiempos de red o de cooldown, los refrescos periódicos ni la geometría de un dispositivo. [WortiseProbe](../examples/WortiseProbe.lua) ejecuta el último caso en Play.
+
 ### App Open
 
 El modo manual es predeterminado. `W.tryToShow(slot, cb)` solo sirve para App Open manual. Devuelve true si despachó la presentación y false si necesitaba cargar. Si el primer anuncio aún está en carga, no duplica la solicitud. Activa `autoReload=true` para que el SDK prepare otro al cerrar.
@@ -120,7 +134,7 @@ Las distancias son enteros en dp de Android o puntos de iOS. Las vistas se ancla
 |---|---|
 | `W.load(config, cb)` | Estado tras despachar la solicitud, antes del resultado de red. |
 | `W.isLoaded(slot, cb)` | Booleano que consulta disponibilidad, false si el slot no existe. |
-| `W.isDestroyed(slot, cb)` | True si ya no hay objeto para el slot, incluso si nunca se creó. |
+| `W.isDestroyed(slot, cb)` | True si el SDK marca el objeto como destruido o si ya no hay objeto para el slot, incluso si nunca se creó. |
 | `W.state(slot, cb)` | Estado actual. Un slot inexistente devuelve `unknown_slot`. |
 | `W.show(slot, cb)` | True si se despachó la presentación o la vista ya estaba visible. Rechaza `not_loaded` si no hay anuncio disponible. |
 | `W.tryToShow(slot, cb)` | App Open manual, descrito arriba. |
@@ -131,7 +145,7 @@ Las distancias son enteros en dp de Android o puntos de iOS. Las vistas se ancla
 | `W.destroy(slot, cb)` | Libera vista, anuncio, loader y temporizadores. Idempotente. |
 | `W.destroyAll(cb)` | Libera todos los slots del plugin. No cancela listeners Lua. |
 
-El estado incluye `slot`, `format`, `loaded`, `loading`, `showing`, `managed`, `autoReload`, `inCooldown` y `cooldownRemainingMs`. Una vista ya creada añade `position`, `width`, `height`, `widthPx`, `heightPx` e `insetPx`. Un banner añade `collapsible`, `autoRefreshEnabled`, `refreshSeconds` y, en Android, `paused`. Espera al layout para utilizar medidas definitivas.
+El estado incluye `slot`, `format`, `loaded`, `loading`, `showing`, `destroyed`, `managed`, `autoReload`, `inCooldown` y `cooldownRemainingMs`. Una vista ya creada añade `position`, `width`, `height`, `widthPx`, `heightPx` e `insetPx`. Un banner añade `collapsible`, `autoRefreshEnabled`, `refreshSeconds` y, en Android, `paused`. Espera al layout para utilizar medidas definitivas.
 
 ## Eventos
 

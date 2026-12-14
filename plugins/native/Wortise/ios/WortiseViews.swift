@@ -7,6 +7,7 @@ struct WOptions: Equatable {
     let refresh, width, maxHeight, margin: Int
 
     init(_ q: WRequest, testing: Bool) throws {
+        try wCheck(q.fields["mockOutcome"] == nil, "mock_disabled", "Mock outcomes are editor only")
         id = try q.string("slot")
         format = try q.string("format")
         try wCheck(["appOpen", "interstitial", "rewarded", "banner", "native"].contains(format),
@@ -70,7 +71,8 @@ final class WOverlay: UIView {
     var changed: (() -> Void)?
     var width: NSLayoutConstraint?
     var height: NSLayoutConstraint?
-    private var lastBounds = CGRect.null
+    private var lastFrame = CGRect.null
+    private var lastInsets: UIEdgeInsets?
 
     init(_ content: UIView, root: UIView, options: WOptions, size: CGSize? = nil) {
         super.init(frame: .zero)
@@ -109,12 +111,20 @@ final class WOverlay: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    // Auto Layout can update just the position when the safe area changes.
+    override var center: CGPoint { didSet { notifyLayout() } }
+    override var frame: CGRect { didSet { notifyLayout() } }
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds != lastBounds {
-            lastBounds = bounds
-            changed?()
-        }
+        notifyLayout()
+    }
+
+    private func notifyLayout() {
+        guard let changed = changed, let root = superview, !bounds.isEmpty,
+              frame != lastFrame || root.safeAreaInsets != lastInsets else { return }
+        lastFrame = frame
+        lastInsets = root.safeAreaInsets
+        changed()
     }
 }
 

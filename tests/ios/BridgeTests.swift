@@ -60,7 +60,7 @@ extension Scene {
         try check(delegateCount == 35, "delegate coverage " + String(delegateCount))
         try check(Wortise.responds(to: NSSelectorFromString("invoke:call:")), "selector")
         let status = call("status")["value"] as? WFields
-        try check(status?["ready"] as? Bool == false && status?["test"] as? Bool == true
+        try check(status?["ready"] as? Bool == false && status?["sdkReady"] as? Bool == false && status?["test"] as? Bool == true
             && status?["mock"] as? Bool == false, "status")
         try check(call("initialize", ["appKey": ""])["code"] as? String == "bad_args", "key")
         try check(call("initialize", ["appKey": "editor", "mock": true])["code"] as? String == "mock_disabled", "mock refused")
@@ -90,11 +90,22 @@ extension Scene {
         try b.setRefresh(90)
         try check(b.state()["refreshSeconds"] as? Double == 90, "refresh seconds")
         b.didLoad(bannerAd: banner)
-        try check(b.available, "banner loaded")
+        try check(b.available && !b.destroyed, "banner loaded")
         try check(try b.show(controller, tryOnly: false), "banner show")
+        let layouts = count("layout")
+        let baseline = b.state()["insetPx"] as? Int ?? 0
+        for inset in [CGFloat(9), CGFloat(18)] {
+            controller.additionalSafeAreaInsets.top = inset
+            controller.view.layoutIfNeeded()
+            try check((b.state()["insetPx"] as? Int ?? 0) > baseline, "inset update")
+        }
+        try check(count("layout") >= layouts + 2, "layout events on inset change")
+        controller.additionalSafeAreaInsets = .zero
+        controller.view.layoutIfNeeded()
         b.didImpress(bannerAd: banner)
         try b.hide()
         b.destroy()
+        try check(b.destroyed && !b.available, "destroyed state")
         b.didLoad(bannerAd: banner)
         try check(count("loaded") == 1 && count("hidden") == 1, "stale banner")
         try check(controller.view.subviews.count == initial, "views released")
@@ -147,6 +158,83 @@ extension Scene {
         }
         let manager = try slot("appOpen", ["managed": true])
         manager.destroy()
+        let replacement = try slot("appOpen", ["managed": true])
+        try check(!replacement.destroyed, "manager recreated after consent")
+        replacement.destroy()
         try check(Wortise.shared.slots.isEmpty && controller.view.subviews.count == initial, "extra formats released")
+        try checkCallbacks()
+    }
+
+    // WAReward and WARevenueData have no public initializers. Exercise the same
+    // value mapping the typed delegates call, without generating billable events.
+    private func checkCallbacks() throws {
+        var seen = 0
+        func expect(_ s: WSlot, _ name: String, _ phase: String? = nil, _ action: () -> Void) throws {
+            let before = testEvents().count
+            action()
+            let event = testEvents().last
+            try check(testEvents().count > before && event?["type"] as? String == name
+                && event?["format"] as? String == s.options.format && event?["slot"] as? String == s.options.id
+                && event?["phase"] as? String == phase, s.options.format + " " + name)
+            seen += 1
+        }
+        func finish(_ s: WSlot) throws {
+            try expect(s, "revenue") {
+                s.recordRevenue(value: 0.125, currency: "EUR", precision: .publisherDefined, source: "test")
+            }
+            let data = testEvents().last?["revenue"] as? WFields
+            try check(data?["precision"] as? String == "publisher_defined"
+                && data?["value"] as? Double == 0.125 && data?["currency"] as? String == "EUR", "revenue")
+            s.destroy()
+        }
+        let a = try slot("appOpen")
+        let open = WAAppOpenAd(adUnitId: "test-app-open")
+        try expect(a, "failed", "load") { a.didFailToLoad(appOpenAd: open, error: .noFill) }
+        try expect(a, "loaded") { a.didLoad(appOpenAd: open) }
+        try expect(a, "shown") { a.didShow(appOpenAd: open) }
+        try expect(a, "impression") { a.didImpress(appOpenAd: open) }
+        try expect(a, "clicked") { a.didClick(appOpenAd: open) }
+        try expect(a, "dismissed") { a.didDismiss(appOpenAd: open) }
+        try expect(a, "failed", "show") { a.didFailToShow(appOpenAd: open, error: .renderError) }
+        try finish(a)
+        open.destroy()
+        let i = try slot("interstitial")
+        let interstitial = WAInterstitialAd(adUnitId: "test-interstitial")
+        try expect(i, "failed", "load") { i.didFailToLoad(interstitialAd: interstitial, error: .noFill) }
+        try expect(i, "loaded") { i.didLoad(interstitialAd: interstitial) }
+        try expect(i, "shown") { i.didShow(interstitialAd: interstitial) }
+        try expect(i, "impression") { i.didImpress(interstitialAd: interstitial) }
+        try expect(i, "clicked") { i.didClick(interstitialAd: interstitial) }
+        try expect(i, "dismissed") { i.didDismiss(interstitialAd: interstitial) }
+        try expect(i, "failed", "show") { i.didFailToShow(interstitialAd: interstitial, error: .renderError) }
+        try finish(i)
+        interstitial.destroy()
+        let r = try slot("rewarded")
+        let rewarded = WARewardedAd(adUnitId: "test-rewarded")
+        try expect(r, "failed", "load") { r.didFailToLoad(rewardedAd: rewarded, error: .noFill) }
+        try expect(r, "loaded") { r.didLoad(rewardedAd: rewarded) }
+        try expect(r, "shown") { r.didShow(rewardedAd: rewarded) }
+        try expect(r, "impression") { r.didImpress(rewardedAd: rewarded) }
+        try expect(r, "clicked") { r.didClick(rewardedAd: rewarded) }
+        try expect(r, "rewarded") { r.complete(success: true, amount: 1, label: "token") }
+        try expect(r, "dismissed") { r.didDismiss(rewardedAd: rewarded) }
+        try expect(r, "failed", "show") { r.didFailToShow(rewardedAd: rewarded, error: .renderError) }
+        try finish(r)
+        rewarded.destroy()
+        let b = try slot("banner")
+        guard let banner = b.banner else { throw WFailure("missing", "No banner") }
+        try expect(b, "failed", "load") { b.didFailToLoad(bannerAd: banner, error: .noFill) }
+        try expect(b, "loaded") { b.didLoad(bannerAd: banner) }
+        try expect(b, "impression") { b.didImpress(bannerAd: banner) }
+        try expect(b, "clicked") { b.didClick(bannerAd: banner) }
+        try finish(b)
+        let n = try slot("native")
+        let native = WANativeAd()
+        try expect(n, "failed", "load") { n.didFailToLoad(nativeAd: .noFill) }
+        try expect(n, "loaded") { n.didLoad(nativeAd: native) }
+        try expect(n, "impression") { n.didImpress(nativeAd: native) }
+        try expect(n, "clicked") { n.didClick(nativeAd: native) }
+        try finish(n)
+        try check(seen == 35 && testBalance() == 0 && Wortise.shared.slots.isEmpty, "callback coverage")
     }
 }

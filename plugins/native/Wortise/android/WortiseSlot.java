@@ -1,6 +1,7 @@
 package io.jasper.wortise;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
@@ -48,6 +49,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     private NativeAd nativeAd;
     private NativeAdView card;
     private FrameLayout host;
+    private final Rect lastFrame = new Rect();
+    private int lastInset = -1;
     private boolean loaded, visible, paused, shown, requested, completed, closed, enginePaused;
     private final Runnable loadTimeout = () -> {
         if (live() && loading) fail("load", "TIMEOUT", "No load callback within 90 seconds");
@@ -58,6 +61,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     };
 
     WortiseSlot(JSONObject q, boolean testing) {
+        require(!q.has("mockOutcome"), "mock_disabled", "Mock outcomes are editor only");
         id = string(q, "slot", null);
         format = string(q, "format", null);
         require(Arrays.asList("appOpen", "interstitial", "rewarded", "banner", "native").contains(format),
@@ -97,8 +101,15 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
 
     private boolean live() { return slots.get(id) == this; }
     boolean consumed() { return closed && !autoReload; }
+    boolean destroyed() {
+        if (!live()) return true;
+        if (manager != null) return manager.isDestroyed();
+        if (fullscreen != null) return fullscreen.isDestroyed();
+        if (loader != null) return loader.isDestroyed();
+        return banner != null && banner.isDestroyed();
+    }
     boolean available() {
-        if (requested || shown || consumed()) return false;
+        if (requested || shown || consumed() || destroyed()) return false;
         if (manager != null) return manager.isAvailable();
         if (fullscreen != null) return fullscreen.isAvailable();
         return loaded;
@@ -196,9 +207,23 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         });
         applyInsets(ViewCompat.getRootWindowInsets(root));
         ViewCompat.requestApplyInsets(host);
-        content.addOnLayoutChangeListener((v, l, t, r, b, pl, pt, pr, pb) -> {
-            if (live() && (r-l != pr-pl || b-t != pb-pt)) event("layout");
-        });
+        // Insets can move the host without changing the ad's dimensions.
+        View.OnLayoutChangeListener listener = (v, l, t, r, b, pl, pt, pr, pb) -> {
+            if (!live() || content.getWidth() == 0 || content.getHeight() == 0) return;
+            int x = host.getLeft() + content.getLeft(), y = host.getTop() + content.getTop();
+            int inset = insetPx();
+            if (x == lastFrame.left && y == lastFrame.top && lastFrame.width() == content.getWidth()
+                    && lastFrame.height() == content.getHeight() && lastInset == inset) return;
+            lastFrame.set(x, y, x + content.getWidth(), y + content.getHeight());
+            lastInset = inset;
+            event("layout");
+        };
+        content.addOnLayoutChangeListener(listener);
+        host.addOnLayoutChangeListener(listener);
+    }
+
+    private int insetPx() {
+        return position.equals("center") ? 0 : host.getPaddingTop() + host.getPaddingBottom();
     }
 
     private void applyInsets(WindowInsetsCompat insets) {
@@ -314,7 +339,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     }
 
     Map<String,Object> state() {
-        Map<String,Object> out = map("slot", id, "format", format, "loaded", available(),
+        Map<String,Object> out = map("slot", id, "format", format, "loaded", available(), "destroyed", destroyed(),
                 "loading", loading || (banner != null && banner.isLoading()), "showing", visible || shown || isShowing(),
                 "cooldownRemainingMs", cooldown(), "inCooldown", cooldown() > 0, "managed", managed, "autoReload", autoReload);
         if (host != null) {
@@ -331,7 +356,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
             out.put("position", position);
             out.put("widthPx", w); out.put("heightPx", h);
             out.put("width", w / density()); out.put("height", h / density());
-            out.put("insetPx", host.getPaddingTop() + host.getPaddingBottom());
+            out.put("insetPx", insetPx());
         }
         return out;
     }
@@ -374,6 +399,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                 if (banner.getAdWidthPx() > 0) layout.width = banner.getAdWidthPx();
                 if (banner.getAdHeightPx() > 0) layout.height = banner.getAdHeightPx();
                 banner.setLayoutParams(layout);
+                lifecycle();
             }
             cooldowns.remove(unit);
             event("loaded");

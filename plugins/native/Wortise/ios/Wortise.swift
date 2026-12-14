@@ -103,6 +103,7 @@ struct WRequest {
         case "wait":
             try wCheck(key != nil, "not_initialized", "Initialize first")
             if ready { call.resolve(status()); return }
+            waiters.removeAll { $0.isCancelled }
             waiters.append(call)
             WortiseAds.shared.wait { DispatchQueue.main.async { self.initialized() } }
         case "requestConsent": try requestConsent(q, call)
@@ -122,7 +123,7 @@ struct WRequest {
             let id = try q.string("slot")
             let current = slots[id]
             if op == "isLoaded" { call.resolve(current?.available ?? false); return }
-            if op == "isDestroyed" { call.resolve(current == nil); return }
+            if op == "isDestroyed" { call.resolve(current?.destroyed ?? true); return }
             if op == "destroy" {
                 if let slot = current {
                     try wCheck(slot !== presenting, "busy", "Dismiss fullscreen ad first")
@@ -166,7 +167,8 @@ struct WRequest {
 
     private func status() -> WFields {
         ["platform": "ios", "version": WortiseAds.shared.version, "ready": ready,
-         "initialized": WortiseAds.shared.isInitialized, "test": test, "childDirected": child,
+         "initialized": WortiseAds.shared.isInitialized, "sdkReady": WortiseAds.shared.isReady,
+         "test": test, "childDirected": child,
          "maxAdContentRating": rating, "consentFinished": consentFinished,
          "tracking": trackingStatus(ATTrackingManager.trackingAuthorizationStatus), "mock": false]
     }
@@ -185,7 +187,11 @@ struct WRequest {
         if let key = key {
             try wCheck(key == assetKey && test == testing && child == isChild && rating == limit && level == logLevel,
                        "already_initialized", "Changing configuration requires a fresh process")
-            if ready { call.resolve(status()) } else { waiters.append(call) }
+            if ready { call.resolve(status()) }
+            else {
+                waiters.removeAll { $0.isCancelled }
+                waiters.append(call)
+            }
             return
         }
         try wCheck(!WortiseAds.shared.isInitialized, "already_initialized", "SDK initialized outside plugin")
@@ -282,13 +288,15 @@ struct WRequest {
     }
 
     private func load(_ q: WRequest, _ call: JasperNativeCall) throws {
+        let now = ProcessInfo.processInfo.systemUptime
+        cooldowns = cooldowns.filter { $0.value > now }
         let options = try WOptions(q, testing: test)
         let old = slots[options.id]
         let next = WSlot(options)
         try wCheck(next.cooldown == 0, "cooldown", "Wait before retrying this unit")
         if let old = old {
             try wCheck(old !== presenting, "busy", "Slot is showing")
-            if options == old.options && !old.consumed {
+            if options == old.options && !old.consumed && !old.destroyed {
                 try wCheck(!old.loading && !old.available && old.banner == nil, "busy", "Ad already loading or loaded")
                 try old.load()
                 call.resolve(old.state())

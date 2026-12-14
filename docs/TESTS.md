@@ -12,7 +12,9 @@
 | Xcode 26.6 para iPhone | Enlace del producto WortiseSDK con sus adaptadores en arm64 de dispositivo | Compilación sin firma. No equivale a instalar en un iPhone. |
 | Juego de ejemplo exportado | Prueba del recorrido desde Lua hacia el plugin real y de vuelta, con `WortiseProbe` | La carga se comprueba antes del inicio para verificar la protección sin pedir inventario. |
 
-Estas pruebas usan las dependencias oficiales, sin sustituir el SDK por implementaciones locales. En los runners de plataforma solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas llaman a los listeners con datos de control y comprueban la conexión con las interfaces reales. Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que vuelven a retirarse.
+Los runners móviles usan las dependencias oficiales. Solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas comprueban los 35 métodos por plataforma. Android invoca cada método de listener por reflexión con datos de control. iOS verifica los 35 selectores y llama a 29 métodos de delegado. Para los cinco avisos de ingresos y la finalización rewarded, iOS prueba la conversión de valores que usan los delegados porque `WARevenueData` y `WAReward` no tienen inicializador público. Las pruebas de clic inyectan una notificación en el listener sin interactuar con ningún anuncio.
+
+Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que reconocen cambios de márgenes sin cambiar su tamaño y vuelven a retirarse. En Play se puede elegir un [resultado simulado](API.md#casos-de-prueba-sin-red-en-el-editor) para probar fallos y recompensas tardías.
 
 ## Pruebas rápidas
 
@@ -76,6 +78,8 @@ python3 tests/check_export.py "$SOURCE" --audience general
 ```
 
 Repite con `--audience children` en otra carpeta, tanto al crear como al comprobar. La comprobación de Android lee el manifiesto **fusionado** y busca la eliminación efectiva de AD_ID en el perfil infantil. En iOS comprueba el identificador de Google, la lista de SKAdNetwork y los ajustes de frameworks y Swift.
+
+Para cubrir también la sustitución en un entorno de CI, ejecuta `tests/engine.py` con `--audience mixed --ci-samples` en otra carpeta de pruebas. Esta opción solo usa los identificadores públicos de muestra. Compila el módulo generado y ejecuta `tests/check_export.py` con `--audience mixed`.
 
 Para compilar el juego completo en el emulador de Android
 

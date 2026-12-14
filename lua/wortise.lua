@@ -28,6 +28,7 @@
 ---@field managed? boolean App Open only
 ---@field autoReload? boolean App Open only
 ---@field agent? string
+---@field mockOutcome? "noFill"|"showFailed"|"dismissed"|"lateReward" Editor only
 
 ---@class WortiseEvent
 ---@field type "initialized"|"consent"|"consentChanged"|"tracking"|"location"|"loaded"|"failed"|"shown"|"dismissed"|"layout"|"hidden"|"clicked"|"impression"|"completed"|"rewarded"|"revenue"|"destroyed"|"error"
@@ -36,6 +37,10 @@
 ---@field phase? "load"|"show"
 ---@field code? string
 ---@field message? string
+---@field loaded? boolean
+---@field loading? boolean
+---@field showing? boolean
+---@field destroyed? boolean
 ---@field cooldownRemainingMs? integer
 ---@field widthPx? integer
 ---@field heightPx? integer

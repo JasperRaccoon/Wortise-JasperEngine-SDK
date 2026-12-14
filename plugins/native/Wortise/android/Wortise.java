@@ -102,7 +102,7 @@ public final class Wortise {
                 foreground = false;
                 clear();
                 if (prompt != null) {
-                    prompt.reject("cancelled", "Activity destroyed");
+                    if (!prompt.isCancelled()) prompt.reject("cancelled", "Activity destroyed");
                     prompt = null;
                 }
             }
@@ -146,6 +146,7 @@ public final class Wortise {
                 require(key != null, "not_initialized", "Initialize first");
                 if (ready) call.resolve(status(a));
                 else {
+                    waiters.removeIf(NativeCall::isCancelled);
                     waiters.add(call);
                     WortiseSdk.wait(() -> { main.post(Wortise::initialized); return Unit.INSTANCE; });
                 }
@@ -174,7 +175,7 @@ public final class Wortise {
         String id = string(q, "slot", null);
         WortiseSlot s = slots.get(id);
         if (op.equals("isLoaded")) { call.resolve(s != null && s.available()); return; }
-        if (op.equals("isDestroyed")) { call.resolve(s == null); return; }
+        if (op.equals("isDestroyed")) { call.resolve(s == null || s.destroyed()); return; }
         if (op.equals("destroy")) {
             if (s != null) {
                 require(s != presenting, "busy", "Dismiss fullscreen ad first");
@@ -208,7 +209,8 @@ public final class Wortise {
 
     private static Map<String,Object> status(Context c) {
         return map("platform", "android", "version", WortiseSdk.getVersion(), "ready", ready,
-                "initialized", WortiseSdk.isInitialized(), "test", test, "childDirected", child,
+                "initialized", WortiseSdk.isInitialized(), "sdkReady", WortiseSdk.isReady(),
+                "test", test, "childDirected", child,
                 "maxAdContentRating", rating, "consentFinished", consentFinished,
                 "audience", c.getString(R.string.wortise_audience), "mock", false);
     }
@@ -234,7 +236,10 @@ public final class Wortise {
                     && useData == allowUserData && logLevel.equals(level),
                     "already_initialized", "Changing configuration requires a fresh process");
             if (ready) call.resolve(status(a));
-            else waiters.add(call);
+            else {
+                waiters.removeIf(NativeCall::isCancelled);
+                waiters.add(call);
+            }
             return;
         }
         require(!WortiseSdk.isInitialized(), "already_initialized", "SDK initialized outside plugin");
@@ -342,11 +347,13 @@ public final class Wortise {
     }
 
     private static void load(Activity a, JSONObject q, NativeCall call) {
+        long now = SystemClock.elapsedRealtime();
+        cooldowns.values().removeIf(until -> until <= now);
         WortiseSlot next = new WortiseSlot(q, test);
         WortiseSlot old = slots.get(next.id);
         require(old == null || presenting != old, "busy", "Slot is showing");
         require(next.cooldown() == 0, "cooldown", "Wait before retrying this unit");
-        if (old != null && old.same(next) && !old.consumed()) {
+        if (old != null && old.same(next) && !old.consumed() && !old.destroyed()) {
             require(!old.loading && !old.available() && old.banner == null, "busy", "Ad already loading or loaded");
             old.load();
             call.resolve(old.state()); return;

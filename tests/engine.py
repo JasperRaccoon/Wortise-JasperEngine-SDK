@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("editor", type=Path)
 parser.add_argument("work", type=Path)
 parser.add_argument("--audience", default="general", choices=["general", "mixed", "children"])
+parser.add_argument("--ci-samples", action="store_true", help="Exercise --google-from-env with public Google samples")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir(parents=True, exist_ok=True)
@@ -82,13 +83,19 @@ try:
     rpc("notifications/initialized", {}, True)
     print("Editor initialized", flush=True)
     tool("save_project", untitled_scene_dir="scenes")
-    subprocess.run([sys.executable, str(ROOT / "tools/install.py"), str(project), "--audience", args.audience], check=True)
     android = public_id("tests/android/app/src/main/AndroidManifest.xml")
     ios = public_id("tests/ios/Info.plist")
-    tool("set_project_settings", values={
-        "native_plugins.Wortise.GOOGLE_APP_ID_ANDROID": android, "native_plugins.Wortise.GOOGLE_APP_ID_IOS": ios,
+    install = [sys.executable, str(ROOT / "tools/install.py"), str(project), "--audience", args.audience]
+    values = {
         "android.package_name":"io.jasper.wortise.probe", "ios.bundle_identifier":"io.jasper.wortise.probe",
-        "android.min_sdk": 24, "android.target_sdk": 36, "android.internet_access": "require", "ios.deployment_target":"15.0"})
+        "android.min_sdk": 24, "android.target_sdk": 36, "android.internet_access": "require", "ios.deployment_target":"15.0"}
+    if args.ci_samples:
+        install += ["--google-from-env", "both"]
+    else:
+        values["native_plugins.Wortise.GOOGLE_APP_ID_ANDROID"] = android
+        values["native_plugins.Wortise.GOOGLE_APP_ID_IOS"] = ios
+    subprocess.run(install, env=dict(env, GOOGLE_APP_ID_ANDROID=android, GOOGLE_APP_ID_IOS=ios), check=True)
+    tool("set_project_settings", values=values)
     listed = tool("native_plugins", action="list")
     assert not listed["missing_values"] and not listed["conflicts"]
     merged = listed["merged"]
