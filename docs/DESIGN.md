@@ -1,0 +1,34 @@
+# Decisiones del puente
+
+## Puntos de integración
+
+El proyecto parte de un repositorio vacío y usa el contrato de `docs/mcp/guide/native-bridge.md` del tag nightly-20261213 de JasperEngine. El único método de entrada nativo para Lua es `invoke`. La solicitud contiene su operación y los campos de negocio, con un canal de eventos compartido. La capa Lua conserva las llamadas asíncronas originales y evita repetir lógica específica de cada SDK.
+
+Los SDK verifican disponibilidad, presentan vistas y destruyen objetos en el hilo de interfaz. Los listeners escriben en la cola de eventos de JasperEngine. El juego administra la experiencia de usuario, límites de frecuencia, pantalla de carga, decisiones de audiencia y persistencia de premios. La configuración de red y credenciales pertenece al juego.
+
+## Qué se revisó en Unity
+
+Se consultaron la [integración de Unity](https://docs.wortise.com/unity-sdk/sdk-integration/), sus [prácticas recomendadas](https://docs.wortise.com/unity-sdk/best-practices/) y el paquete oficial 1.8.1. El mapeo se contrastó con las firmas de los SDK nativos y con el historial de `Assets/Plugins/Wortise` en Minigames mediante `gh`. Las referencias cortas de abajo son commits de ese historial. El plugin no distribuye código, recursos, valores de producción o frameworks de aquel juego.
+
+| Evidencia histórica | Causa técnica y solución aplicada aquí |
+|---|---|
+| 43d465df, eadb6668, c801940d, 4af739d4 | El origen de los márgenes y las unidades del juego y del sistema pueden diferir. Usamos WindowInsetsCompat con barras y recortes en Android y safeAreaLayoutGuide en iOS. Los tamaños finales se consultan en el banner. Se exponen medidas lógicas y físicas. |
+| 53b2eca9 | Una carga podía adelantarse a la construcción asíncrona de la vista. Crear, configurar, añadir y cargar ocurre en una única llamada serializada en el hilo UI. Si el contenedor aún no tiene ancho el comando falla de forma explícita. |
+| 5dbee2d1, 1302d5be, 3ded9f2e | Los símbolos de puente y las referencias de callbacks eran frágiles. El motor registra una clase con contrato tipado en cada destino. El slot es dueño de su delegado. Se comprueban los selectores y métodos al ejecutar las pruebas. |
+| df0c92e7, d1332d3f | Una pausa pendiente puede impedir la entrega del evento que debía reanudar el juego. La pausa se adquiere en la notificación de anuncio mostrado y se libera desde código nativo al cerrar, fallar o destruir. Una segunda notificación no incrementa el contador otra vez. |
+| 48b3f472, 34da3a28, 045ac372, 1480acb9 | Rutas de recursos, referencia manual de frameworks, dependencias transitivas y ajustes de enlazado rompían la reproducibilidad. El exportador incorpora los metadatos de plugin.yaml y Xcode resuelve el producto SPM oficial. Las pruebas verifican el plist, la ruta de frameworks y el arranque en simulador. |
+| 129453cf, ad226595 | El contrato de ingresos y recompensas varió entre versiones. Se traducen directamente los objetos RevenueData, AdValue y Reward de las dos plataformas. El cierre y el éxito de la recompensa son eventos independientes. |
+
+## Ciclo de vida y límites
+
+- Una clave de Wortise y una política de privacidad por proceso. Las configuraciones repetidas e iguales esperan la inicialización pendiente. El plugin rechaza la reinicialización incompatible. En iOS no se intenta cambiar el asset key de un singleton activo.
+- Una instancia por slot, retenida hasta destroy. Las callbacks comprueban la identidad de la instancia actual. En iOS el loader Native retiene su delegado, por lo que la destrucción anula explícitamente esa referencia. Android libera las vistas en la destrucción de la actividad. El código de cada escena debe retirar sus propias vistas cuando deje de usarlas.
+- Un solo canal de eventos para todas las escenas. En una aplicación que reparte lógica entre varias escenas, la suscripción que otorga premios debe ser única. Los eventos ocurridos mientras el juego estaba pausado se entregan al reanudar.
+- No se solicita inventario antes de que termine el CMP. Volver a solicitarlo invalida anuncios y vistas que podrían haber sido preparados con otras opciones. ATT permanece opcional. El plugin no almacena un historial de consentimientos ni una cola persistente de recompensas.
+- El cooldown se conserva por unidad y proceso aunque se cambie el slot. `load` no mantiene al juego esperando una red. Las cargas sin callback generan un diagnóstico local tras 90 segundos. Los reintentos y el comportamiento sin conexión se deciden en el juego.
+- Se implementan las dos modalidades App Open oficiales. La decisión de presentar en primer plano queda en manos del SDK al elegir el gestor. Para un control preciso usa App Open manual.
+- La vista Native contiene el diseño y los enlaces a los recursos registrados en el SDK. Lua solo recibe el resumen de texto y disponibilidad de medios. El plugin no expone manipulación de clics ni entrega los identificadores de publicidad del dispositivo.
+
+## Fuentes de las decisiones de plataforma
+
+Las recomendaciones de [Android](https://docs.wortise.com/android-sdk/best-practices/), [iOS](https://docs.wortise.com/ios-sdk/best-practices/) y [Unity](https://docs.wortise.com/unity-sdk/best-practices/) describen la secuencia de inicio, carga, presentación y liberación. Las guías de [Native en Android](https://docs.wortise.com/android-sdk/sdk-integration/native/) y [Native en iOS](https://docs.wortise.com/ios-sdk/sdk-integration/native/) describen el renderizado mediante los nuevos loaders. Consulta el [historial de versiones](https://docs.wortise.com/changelog/) y [Package.swift 1.8.1](https://github.com/wortise/wortise-ios-sdk-spm/blob/1.8.1/Package.swift) al modificar las dependencias.

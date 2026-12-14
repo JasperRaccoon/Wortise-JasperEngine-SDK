@@ -1,0 +1,107 @@
+# Pruebas y alcance
+
+## Qué cubre cada prueba
+
+| Prueba | Verifica | Límite |
+|---|---|---|
+| Python | Perfiles de instalación, rutas, no sobrescritura, inyección para CI, SKAdNetwork y ficheros de referencia | Sin red de anuncios |
+| Lua 5.4 | API, callbacks diferidos, manejo de fallos, suscripciones, cinco formatos y ciclo de vida del ejemplo | Mock explícito |
+| JasperEngine nightly-20261213 | Crear un proyecto limpio, instalar, fusionar plugin.yaml, iniciar Play, ejecutar el mock y exportar Android e iOS | Las comprobaciones de artefactos se realizan después de la exportación |
+| Android API 34 x86_64 | Puente Java real del motor, entrada por reflexión, serialización, 35 listeners, construcción de los cinco formatos, eventos, privacidad, pausa, destrucción y renderizado Native | El APK de pruebas elimina INTERNET. Los callbacks se inyectan con fixtures locales. |
+| iOS Simulator 26.5 arm64 | Puente Objective-C real, clase y selector de entrada, 35 métodos delegados, cinco formatos, privacidad, pausa, destrucción y renderizado Native | El runner no pide anuncios, red, consentimiento ni ATT. Usa datos sintéticos. |
+| Xcode 26.6 para iPhone | Enlace del producto WortiseSDK con sus adaptadores en arm64 de dispositivo | Compilación sin firma. No equivale a instalar en un iPhone. |
+| Juego de ejemplo exportado | Prueba del recorrido desde Lua hacia el plugin real y de vuelta, con `WortiseProbe` | La carga se comprueba antes del inicio para verificar la protección sin pedir inventario. |
+
+Estas pruebas usan las dependencias oficiales, sin sustituir el SDK por implementaciones locales. En los runners de plataforma solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas llaman a los listeners con datos de control y comprueban la conexión con las interfaces reales. Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que vuelven a retirarse.
+
+## Pruebas rápidas
+
+Desde la raíz del SDK, con Python 3.9 o posterior y Lua 5.4
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 tools/coverage.py
+lua tests/lua/test.lua
+```
+
+Para contrastar los callbacks con los SDK ya resueltos, ejecuta las variantes que correspondan a tu máquina. `--android` requiere `javap` en PATH. Los binarios no se guardan en este repositorio.
+
+```sh
+python3 tools/coverage.py --android "$ANDROID_CORE_AAR"
+python3 tools/coverage.py --ios "$WORTISE_SWIFTINTERFACE"
+```
+
+El primer archivo es `android-core-1.8.0.aar` o `android-core-1.8.1.aar` para Families. Para iOS apunta al `arm64-apple-ios.swiftinterface` público de WortiseSDK.xcframework. Al cambiar una versión revisa las firmas, actualiza el mapa y regenera [COVERAGE.md](COVERAGE.md) con `--write`. El comando sin argumentos comprueba si el archivo coincide con el código.
+
+## Android en Linux
+
+Los tests requieren un emulador aislado x86_64 ya arrancado, JDK 21, Gradle 9.6.0, Android SDK 36, platform-tools, build-tools y NDK 28.2.13676358. Usa la carpeta `engine` del tag nightly-20261213 que contenga `platform/android/java-bridge`. Los comandos se dirigen solo al emulador elegido. Usan la aplicación de prueba `io.jasper.wortise.tests` y la reemplazan al repetir.
+
+```sh
+export JASPER_ENGINE=/ruta/a/JasperEngine/engine
+export ANDROID_HOME=/ruta/al/Android/Sdk
+export ANDROID_SERIAL=emulator-5712
+# Si usas un servidor adb aislado, define ANDROID_ADB_SERVER_PORT.
+bash tests/android/run.sh
+bash tests/android/run.sh -Pfamilies
+```
+
+La segunda ejecución sustituye el artefacto por Families para verificar compatibilidad binaria. El ajuste de la audiencia y los permisos del juego se prueba por separado mediante el exportador del motor. El runner compila `Capture.c` con el NDK y usa `JasperNative.callAsync`, el registro, la reflexión y el conversor reales. El script comprueba que el APK carece de INTERNET y solo lee mensajes dirigidos al proceso de prueba. Un resultado correcto contiene `PASS Android bridge`.
+
+## iOS en macOS
+
+Usa un Mac con Xcode y una copia de `engine/platform/apple` de la misma nightly. Selecciona un simulador dedicado y arrancado. El runner usa un proyecto temporal en `tests/ios/build` y el producto SPM oficial. La primera compilación descarga dependencias.
+
+```sh
+export JASPER_ENGINE=/ruta/a/JasperEngine/engine
+export SIMULATOR_UDID="$(xcrun simctl create WortiseTest com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)"
+xcrun simctl boot "$SIMULATOR_UDID"
+xcrun simctl bootstatus "$SIMULATOR_UDID"
+bash tests/ios/run.sh
+xcrun simctl shutdown "$SIMULATOR_UDID"
+xcrun simctl delete "$SIMULATOR_UDID"
+```
+
+El runner importa JasperNative.h y compila JasperNative.m. `Capture.m` registra las respuestas de prueba y revisa los selectores de protocolo. Deben aparecer `PASS iOS bridge` y `PASS unsigned iOS build`. En el SDK 1.8.1, Xcode puede advertir sobre las referencias al tipo obsoleto WAGoogleNativeAd de la cabecera del proveedor y símbolos de depuración ausentes. El plugin usa WANativeAdLoader.
+
+## Exportación real de JasperEngine
+
+En Linux con el editor nightly-20261213 y Xvfb, usa una carpeta de prueba nueva por ejecución. Se usa MCP por stdio con HOME aislado. El script crea únicamente el proyecto de prueba y utiliza los identificadores públicos de muestra incluidos en los runners.
+
+```sh
+python3 tests/engine.py "$EDITOR" "$SCRATCH" --audience general
+export SOURCE="$SCRATCH/game/.jasperengine/builds/source"
+(cd "$SOURCE/workspaces/androidstudio" && gradle :np-Wortise:assembleDebug :np-Wortise:assembleRelease :app:processDebugMainManifest)
+python3 tests/check_export.py "$SOURCE" --audience general
+```
+
+Repite con `--audience children` en otra carpeta, tanto al crear como al comprobar. La comprobación de Android lee el manifiesto **fusionado** y busca la eliminación efectiva de AD_ID en el perfil infantil. En iOS comprueba el identificador de Google, la lista de SKAdNetwork y los ajustes de frameworks y Swift.
+
+Para compilar el juego completo en el emulador de Android
+
+```sh
+(cd "$SOURCE/workspaces/androidstudio" && JASPERENGINE_ANDROID_ABIS=x86_64 JASPERENGINE_ANDROID_JOBS=4 gradle :app:assembleDebug)
+```
+
+En Mac usa el directorio fuente exportado completo y ejecuta
+
+```sh
+cd "$SOURCE/workspaces/xcode"
+xcodebuild -project JasperEngine.xcodeproj -scheme 'JasperEngine iOS' \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$PWD/build/data" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+```
+
+El destino `generic/platform=iOS` comprueba el enlace arm64 de dispositivo. Instala el juego de prueba solo en un emulador o simulador propio y comprueba la salida `WortiseProbe PASS android` o `WortiseProbe PASS ios` del proceso. Un resultado en Play con el mock no representa esta prueba.
+
+## Lista para QA con unidades de prueba
+
+Para verificar demanda hace falta una app key configurada en Wortise. Inyéctala en tiempo de ejecución sin registrarla. Mantén `test=true`, los Google App ID de muestra y las [cinco unidades públicas](https://docs.wortise.com/test-ad-units/). Los runners anteriores nunca usan esa clave.
+
+1. Verifica inicio único y un segundo intento con la misma configuración. Una clave distinta debe fallar sin reinicializar.
+2. Completa el CMP tanto cuando se muestra como cuando no es necesario. Abre preferencias desde ajustes. En iOS comprueba la ausencia segura de descripción ATT y, si el juego la configura, autorización y denegación. Evita capturar formularios o información personal.
+3. Comprueba el banner superior e inferior, rotación, recortes de pantalla, ocultación, cambio de unidad y refresco. Comprueba la vista Native con los recursos de prueba. No pulses creatividades reales.
+4. Abre cada fullscreen solo tras `loaded` y en una transición apropiada. Comprueba que pausa, audio y entrada vuelven al cerrar o al fallar. En App Open manual prueba primer arranque, segundo plano y regreso, sin solapar otro fullscreen.
+5. Contrasta el cierre de rewarded sin completar con un intento exitoso. Registra solo tipo, fase y resultado. Verifica que una misma transacción no recibe dos premios. Usa una cuenta y economía de prueba.
+6. Comprueba NO_FILL, pérdida de conexión y espera por cooldown. Una respuesta NO_FILL comprueba la ruta de error. No demuestra una presentación correcta.
+7. Verifica cambios de escena y destrucción. Los slots retirados no deben volver a emitir recompensas. No exijas ingresos positivos en modo test.

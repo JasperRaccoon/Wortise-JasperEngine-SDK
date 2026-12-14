@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '9.4.1'
+}
+
+def engine = System.getenv('JASPER_ENGINE')
+if (!engine) throw new GradleException('Set JASPER_ENGINE to the engine directory containing platform/')
+def pluginDir = file('../../../plugins/native/Wortise/android')
+
+android {
+    namespace 'com.jaspergameengine.nativeplugins.np_wortise'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.jasper.wortise.tests'
+        minSdk 24
+        targetSdk 36
+    }
+    sourceSets {
+        main {
+            java.srcDirs += ["${engine}/platform/android/java-bridge/java", pluginDir]
+            res.srcDirs += [new File(pluginDir, 'res')]
+        }
+    }
+}
+dependencies {
+    implementation project.hasProperty('families') ? 'com.wortise:android-sdk-families:1.8.1' : 'com.wortise:android-sdk:1.8.0'
+}
+
+// Capture only the C++ endpoint on the isolated x86_64 emulator.
+def jniOutput = layout.buildDirectory.dir('testJni/x86_64')
+android.sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir('testJni').get().asFile)
+tasks.register('captureBridge', Exec) {
+    def ndk = System.getenv('ANDROID_NDK_HOME') ?: "${System.getenv('ANDROID_HOME')}/ndk/28.2.13676358"
+    def source = file('../Capture.c')
+    def target = new File(jniOutput.get().asFile, 'libwortisetest.so')
+    inputs.file(source)
+    outputs.file(target)
+    doFirst { target.parentFile.mkdirs() }
+    commandLine "${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang",
+            '-fPIC', '-shared', '-Wl,-z,max-page-size=16384', '-o', target, source
+}
+tasks.named('preBuild').configure { dependsOn 'captureBridge' }

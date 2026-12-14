@@ -1,0 +1,12 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url 'https://maven.wortise.com/artifactory/public' }
+        maven { url 'https://artifact.bytedance.com/repository/pangle' }
+        maven { url 'https://artifactory.bidmachine.io/bidmachine' }
+    }
+}
+rootProject.name = 'WortiseBridgeTests'
+include ':app'

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Install just the bridge and Lua module into a JasperEngine project. No network access."""
+import argparse
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = Path("plugins/native/Wortise")
+GOOGLE_ID = re.compile(r"ca-app-pub-[0-9]{16}~[0-9]{10}")
+
+
+def lua_dir(project, override):
+    if override is not None:
+        return Path(override)
+    yaml = (project / "project.yaml").read_text(encoding="utf-8")
+    match = re.search(r"^luaDir:[ \t]*(.*)$", yaml, re.MULTILINE)
+    if not match:
+        return Path(".")
+    value = match[1].strip()
+    if value.startswith(("'", '"')) and value[-1:] == value[0]:
+        value = value[1:-1]
+    elif any(c in value for c in "#{}[]&*!|>"):
+        raise ValueError("Specify --lua-dir explicitly for non-scalar luaDir")
+    return Path(value or ".")
+
+
+def configure(manifest, audience, platform):
+    if audience != "general":
+        manifest = manifest.replace("com.wortise:android-sdk:1.8.0", "com.wortise:android-sdk-families:1.8.1")
+        manifest = "\n".join(line for line in manifest.split("\n")
+                             if "artifact.bytedance.com" not in line and "artifactory.bidmachine.io" not in line)
+    if audience == "children":
+        removal = ('  manifest_xml: |\n'
+                   '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>\n')
+        manifest = manifest.replace("  manifest_application_xml:", removal + "  manifest_application_xml:")
+    # Optional CI mode. Read from the job environment and write only the staging plugin.
+    for os_name in {"android": ["ANDROID"], "ios": ["IOS"], "both": ["ANDROID", "IOS"]}.get(platform, []):
+        name = "GOOGLE_APP_ID_" + os_name
+        app_id = os.environ.get(name, "")
+        if not GOOGLE_ID.fullmatch(app_id):
+            raise ValueError(f"{name} missing or invalid. Expected a Google app ID with a tilde")
+        manifest = manifest.replace("${" + name + "}", app_id)
+        manifest = "\n".join(line for line in manifest.split("\n") if "{name: " + name + "," not in line)
+    return manifest.replace("values:\nandroid:", "values: []\nandroid:")
+
+
+def install(project, lua=None, audience="general", google_from_env=None, force=False, check=False):
+    project = project.resolve()
+    if not (project / "project.yaml").is_file():
+        raise ValueError("Expected project.yaml in the game root")
+    lua_path = lua_dir(project, lua)
+    files = {lua_path / "wortise.lua": (ROOT / "lua/wortise.lua").read_bytes()}
+    for path in (ROOT / PLUGIN).rglob("*"):
+        rel = path.relative_to(ROOT)
+        if not path.is_file() or path.suffix == ".meta" or any(part.startswith(".") for part in rel.parts):
+            continue
+        data = path.read_bytes()
+        if path.name == "plugin.yaml":
+            data = configure(data.decode(), audience, google_from_env).encode()
+        elif path.name == "wortise.xml":
+            data = data.replace(b">general<", b">" + audience.encode() + b"<")
+        files[rel] = data
+    changes = {}
+    for rel, data in files.items():
+        dest = (project / rel).resolve()
+        if project not in dest.parents or (project / rel).is_symlink():
+            raise ValueError(f"Destination must be inside project and not a symlink: {rel}")
+        if dest.exists():
+            if dest.read_bytes() == data:
+                continue
+            if not force and not check:
+                raise ValueError(f"{rel} differs. Review first, then pass --force to replace SDK files")
+        changes[dest] = data
+    if check and changes:
+        raise ValueError(f"{len(changes)} SDK files missing or different")
+    for dest, data in changes.items():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+            tmp.write(data)
+        os.replace(tmp.name, dest)
+    return len(changes)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--lua-dir", dest="lua", help="Relative to game root. Default reads luaDir from project.yaml")
+    parser.add_argument("--audience", choices=["general", "mixed", "children"], default="general")
+    parser.add_argument("--google-from-env", choices=["android", "ios", "both"],
+                        help="CI staging only. Bake GOOGLE_APP_ID_ANDROID / GOOGLE_APP_ID_IOS into the plugin")
+    parser.add_argument("--force", action="store_true", help="Replace changed SDK files")
+    parser.add_argument("--check", action="store_true", help="Check installation without changing files")
+    try:
+        count = install(**vars(parser.parse_args()))
+        print(f"Wortise SDK ready. {count} files changed.")
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))

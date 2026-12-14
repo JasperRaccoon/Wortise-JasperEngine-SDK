@@ -1,0 +1,4 @@
+<resources>
+    <!-- Set by tools/install.py along with the matching Android artifact. -->
+    <string name="wortise_audience" translatable="false">general</string>
+</resources>

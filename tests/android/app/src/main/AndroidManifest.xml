@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- Google public Android demo app, https://developers.google.com/admob/android/quick-start -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>
+        <activity android:name="io.jasper.wortise.BridgeTests" android:exported="true"/>
+    </application>
+</manifest>

@@ -1,0 +1,189 @@
+package io.jasper.wortise;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.util.Log;
+import com.jaspergameengine.bridge.JasperNative;
+import com.wortise.ads.AdError;
+import com.wortise.ads.AdValue;
+import com.wortise.ads.RevenueData;
+import com.wortise.ads.natives.NativeAd;
+import com.wortise.ads.rewarded.models.Reward;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Isolated runner. Never initializes the network, requests an ad or grants user consent. */
+public final class BridgeTests extends Activity {
+    private static final String TAG = "WortiseRunner";
+    private static final List<JSONObject> events = new ArrayList<>();
+    private static final LinkedBlockingQueue<String> results = new LinkedBlockingQueue<>();
+    private static long serial;
+    private static int balance;
+    private boolean started;
+    static { System.loadLibrary("wortisetest"); }
+
+    public static void complete(long id, String json, String code) {
+        results.add(id == serial ? (code == null ? json : "!" + code) : "!wrong_call");
+    }
+
+    public static void event(String plugin, String channel, String json) throws Exception {
+        check("Wortise".equals(plugin) && "event".equals(channel), "channel");
+        events.add(new JSONObject(json));
+    }
+
+    public static void pause(int delta) { balance += delta; }
+
+    private static void check(boolean ok, String name) {
+        if (!ok) throw new AssertionError(name);
+    }
+
+    private static int count(String type) {
+        int n = 0;
+        for (JSONObject e : events) if (type.equals(e.optString("type"))) n++;
+        return n;
+    }
+
+    private String invoke(String op, Object... fields) throws Exception {
+        JSONObject args = new JSONObject(Wortise.map(fields)).put("op", op);
+        JasperNative.callAsync(++serial, "Wortise", "invoke", new JSONArray().put(args).toString(), false);
+        String result = results.poll(5, TimeUnit.SECONDS);
+        check(result != null, "bridge timeout");
+        return result;
+    }
+
+    @Override public void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        JasperNative.dispatchInit(this, bundle);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        JasperNative.dispatchResume();
+        if (!started) {
+            started = true;
+            getWindow().getDecorView().post(() -> new Thread(this::runTests).start());
+        }
+    }
+
+    @Override protected void onDestroy() {
+        JasperNative.dispatchDestroy(this);
+        super.onDestroy();
+    }
+
+    private void runTests() {
+        try {
+            check(JasperNative.has("Wortise", "invoke"), "registry");
+            JSONObject status = new JSONObject(invoke("status"));
+            check(status.getString("platform").equals("android") && !status.getBoolean("ready")
+                    && status.getBoolean("test") && !status.getBoolean("mock"), "status");
+            check(invoke("initialize", "appKey", "").equals("!bad_args"), "invalid key");
+            check(invoke("initialize", "appKey", "editor", "mock", true).equals("!mock_disabled"), "mock refused");
+            check(invoke("getUserData").equals("!not_initialized"), "profile gate");
+            check(invoke("wait").equals("!not_initialized"), "wait");
+            check(invoke("requestConsent").equals("!not_initialized"), "consent gate");
+            check(invoke("load", "slot", "test", "format", "native").equals("!not_initialized"), "load gate");
+            check(invoke("show", "slot", "missing").equals("!unknown_slot"), "missing slot");
+            check(invoke("isLoaded", "slot", "missing").equals("false"), "missing state");
+            check(invoke("destroy", "slot", "missing").equals("true"), "idempotent destroy");
+            check(invoke("isDestroyed", "slot", "missing").equals("true"), "released slot");
+            check(invoke("requestTracking").equals("!unsupported"), "ATT");
+            check(new JSONObject(invoke("getConsent")).getBoolean("finished") == false, "consent state");
+            runOnUiThread(() -> {
+                try { testSlots(); Log.i(TAG, "PASS Android bridge, 5 formats, callbacks and cleanup"); }
+                catch (Throwable t) { Log.e(TAG, "FAIL slots", t); }
+            });
+        } catch (Throwable t) { Log.e(TAG, "FAIL bridge", t); }
+    }
+
+    private WortiseSlot slot(String format, Object... options) throws Exception {
+        JSONObject q = new JSONObject(Wortise.map(options)).put("slot", format).put("format", format);
+        WortiseSlot s = new WortiseSlot(q, true);
+        Wortise.slots.put(s.id, s);
+        s.create(this);
+        return s;
+    }
+
+    private void testSlots() throws Exception {
+        int listenerCount = 0;
+        for (Class<?> listener : WortiseSlot.class.getInterfaces()) {
+            for (java.lang.reflect.Method method : listener.getDeclaredMethods()) {
+                if (!method.getName().startsWith("on") || method.isSynthetic()) continue;
+                WortiseSlot.class.getDeclaredMethod(method.getName(), method.getParameterTypes());
+                listenerCount++;
+            }
+        }
+        check(listenerCount == 35, "listener coverage");
+        int initial = findViewById(android.R.id.content) instanceof android.view.ViewGroup
+                ? ((android.view.ViewGroup)findViewById(android.R.id.content)).getChildCount() : -1;
+        try {
+            slot("banner", "size", "inline", "collapsible", true);
+            throw new AssertionError("collapsible accepts inline");
+        } catch (Wortise.Failure e) { check("bad_args".equals(e.code), "validation"); }
+        WortiseSlot b = slot("banner", "size", "adaptive", "refreshSeconds", 30, "position", "top");
+        check(b.banner.getLayoutParams().width > 0, "safe area width");
+        b.setRefresh(0);
+        check(!b.banner.isAutoRefreshEnabled(), "refresh disabled");
+        b.setRefresh(90);
+        check(b.banner.getAutoRefreshTime() == 90000, "refresh milliseconds");
+        b.onBannerLoaded(b.banner);
+        check(b.available() && b.show(this, false), "banner");
+        b.setPaused(true);
+        b.setPaused(false);
+        b.onBannerImpression(b.banner);
+        b.hide();
+        b.destroy();
+        b.onBannerLoaded(null);
+        check(count("loaded") == 1 && count("hidden") == 1, "stale banner");
+        check(((android.view.ViewGroup)findViewById(android.R.id.content)).getChildCount() == initial, "views released");
+
+        WortiseSlot r = slot("rewarded");
+        r.onRewardedShown(null);
+        r.onRewardedShown(null);
+        check(balance == 1, "pause once");
+        r.onRewardedDismissed(null);
+        check(balance == 0 && count("rewarded") == 0, "dismissal does not reward");
+        r.onRewardedCompleted(null, new Reward(2, "coin", true));
+        r.onRewardedCompleted(null, new Reward(2, "coin", true));
+        check(count("rewarded") == 1 && count("completed") == 1, "late duplicate reward");
+        r.onRewardedRevenuePaid(null, new RevenueData(new AdValue("USD", AdValue.Precision.ESTIMATED, 0.125), "test"));
+        check(events.get(events.size()-1).getJSONObject("revenue").getDouble("value") == 0.125, "revenue");
+        r.destroy();
+        r = slot("rewarded");
+        r.onRewardedCompleted(null, new Reward(0, null, false));
+        check(count("rewarded") == 1 && count("completed") == 2, "unsuccessful completion");
+        r.destroy();
+
+        WortiseSlot i = slot("interstitial");
+        i.onInterstitialShown(null);
+        i.onInterstitialFailedToShow(null, AdError.RENDER_ERROR);
+        check(balance == 0 && count("failed") == 1, "show failure");
+        i.destroy();
+        WortiseSlot open = slot("appOpen");
+        open.onAppOpenFailedToLoad(null, AdError.NO_FILL);
+        check(open.cooldown() > 0, "cooldown");
+        open.destroy();
+        WortiseSlot n = slot("native");
+        NativeAd.Builder builder = new NativeAd.Builder();
+        NativeAd.Builder.class.getMethod("setHeadline", String.class).invoke(builder, "Test");
+        NativeAd ad = new NativeAd(builder);
+        n.onNativeLoaded(ad);
+        check(n.available() && "Test".equals(n.assets().get("headline")), "native metadata");
+        check(n.show(this, false), "native render");
+        n.hide();
+        n.destroy();
+        check(Wortise.slots.isEmpty() && balance == 0 && count("destroyed") == 6, "cleanup");
+        for (String size : new String[]{"banner", "mediumRectangle", "height50", "height90", "height250", "height280",
+                "inline", "custom", "matchView", "largeBanner"}) {
+            WortiseSlot extra = slot("banner", "position", "bottomRight", "size", size, "width", 320, "height", 100);
+            extra.destroy();
+        }
+        WortiseSlot manager = slot("appOpen", "managed", true);
+        manager.destroy();
+        check(Wortise.slots.isEmpty() && ((android.view.ViewGroup)findViewById(android.R.id.content))
+                .getChildCount() == initial, "extra formats released");
+    }
+}
