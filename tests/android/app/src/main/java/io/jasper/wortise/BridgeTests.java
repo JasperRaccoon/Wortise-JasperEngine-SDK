@@ -15,6 +15,7 @@ import com.wortise.ads.natives.NativeAd;
 import com.wortise.ads.rewarded.models.Reward;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
@@ -96,10 +97,25 @@ public final class BridgeTests extends Activity {
             check(invoke("isDestroyed", "slot", "missing").equals("true"), "released slot");
             check(invoke("requestTracking").equals("!unsupported"), "ATT");
             check(new JSONObject(invoke("getConsent")).getBoolean("finished") == false, "consent state");
-            runOnUiThread(() -> {
-                try { testSlots(); Log.i(TAG, "PASS Android bridge, 5 formats, callbacks and cleanup"); }
-                catch (Throwable t) { Log.e(TAG, "FAIL slots", t); }
+            FutureTask<Void> ui = new FutureTask<>(() -> {
+                testSlots();
+                WortiseSlot ad = slot("banner", "htmlId", "bound", "size", "mediumRectangle");
+                ad.onBannerLoaded(ad.banner);
+                return null;
             });
+            runOnUiThread(ui);
+            ui.get(15, TimeUnit.SECONDS);
+            check(invoke("place", "slot", "banner", "htmlId", "old", "visible", false).equals("!unknown_slot"),
+                    "stale placement rejected by bridge");
+            check(invoke("destroy", "slot", "banner", "htmlId", "old").equals("true")
+                    && invoke("isLoaded", "slot", "banner").equals("true"), "stale destroy ignored by bridge");
+            check(invoke("place", "slot", "banner", "htmlId", "bound", "visible", true).equals("!not_initialized"),
+                    "HTML placement uses the initialization gate");
+            check(!new JSONObject(invoke("place", "slot", "banner", "htmlId", "bound", "visible", false))
+                    .getBoolean("showing"), "hide available during cleanup");
+            check(invoke("destroy", "slot", "banner", "htmlId", "bound").equals("true")
+                    && invoke("isDestroyed", "slot", "banner").equals("true"), "release binding via bridge");
+            Log.i(TAG, "PASS Android bridge, 5 formats, HTML placement, callbacks and cleanup");
         } catch (Throwable t) { Log.e(TAG, "FAIL bridge", t); }
     }
 
@@ -204,7 +220,75 @@ public final class BridgeTests extends Activity {
         manager.destroy();
         check(Wortise.slots.isEmpty() && ((android.view.ViewGroup)findViewById(android.R.id.content))
                 .getChildCount() == initial, "extra formats released");
+        checkHtml();
         checkCallbacks();
+    }
+
+    private void checkHtml() throws Exception {
+        android.view.ViewGroup root = findViewById(android.R.id.content);
+        int initial = root.getChildCount();
+        int sw = root.getWidth(), sh = root.getHeight();
+        float density = getResources().getDisplayMetrics().density;
+        int w = Math.round(300 * density), h = Math.round(250 * density);
+        int x = (sw - w) / 2, y = (sh - h) / 2;
+        JSONObject box = new JSONObject(Wortise.map("visible", true, "htmlId", "a",
+                "xPx", x, "yPx", y, "widthPx", w, "heightPx", h, "screenWidthPx", sw, "screenHeightPx", sh));
+        try {
+            slot("interstitial", "htmlId", "a");
+            throw new AssertionError("HTML accepts fullscreen");
+        } catch (Wortise.Failure e) { check("bad_args".equals(e.code), "HTML validation"); }
+        WortiseSlot ad = slot("banner", "size", "mediumRectangle", "htmlId", "a");
+        ad.onBannerLoaded(ad.banner);
+        View host = (View)ad.banner.getParent();
+        check(host.getVisibility() == View.INVISIBLE, "HTML starts hidden");
+        try {
+            ad.show(this, false);
+            throw new AssertionError("HTML visible without geometry");
+        } catch (Wortise.Failure e) { check("unsupported".equals(e.code), "manual show blocked"); }
+        int shown = count("shown");
+        check(ad.place(this, box).get("showing").equals(true), "HTML banner");
+        check(host.getVisibility() == View.VISIBLE && host.getX() == x && host.getY() == y
+                && host.getWidth() == w && host.getHeight() == h, "exact HTML bounds");
+        for (int i = 1; i <= 30; i++) ad.place(this, box.put("yPx", y - i));
+        check(count("shown") == shown + 1 && host.getY() == y - 30 && ad.available(), "scroll without reloading");
+        check(ad.state().get("yPx").equals(y-30) && ad.state().get("position").equals("html"), "HTML state");
+        check(ad.place(this, box.put("widthPx", w - 1)).get("placement").equals("too_small")
+                && host.getVisibility() == View.INVISIBLE, "never shrink creative");
+        check(ad.place(this, box.put("widthPx", w).put("screenHeightPx", sh+5))
+                .get("placement").equals("viewport"), "rotation race");
+        box.put("screenHeightPx", sh);
+        ViewCompat.dispatchApplyWindowInsets(host, new WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, y, 0, 0)).build());
+        check(ad.place(this, box).get("placement").equals("unsafe"), "insets enforced");
+        check(ad.place(this, box.put("yPx", y)).get("showing").equals(true), "safe again");
+        try {
+            ad.place(this, box.put("htmlId", "old").put("visible", false));
+            throw new AssertionError("stale placement accepted");
+        } catch (Wortise.Failure e) { check("unknown_slot".equals(e.code), "stale placement rejected"); }
+        check(host.getVisibility() == View.VISIBLE, "stale command cannot hide current slot");
+        WortiseSlot card = slot("native", "htmlId", "b");
+        NativeAd.Builder builder = new NativeAd.Builder();
+        NativeAd.Builder.class.getMethod("setHeadline", String.class).invoke(builder, "Local fixture");
+        card.onNativeLoaded(new NativeAd(builder));
+        JSONObject area = new JSONObject(Wortise.map("visible", true, "htmlId", "b", "xPx", x, "yPx", sh/4,
+                "widthPx", w, "heightPx", sh/2, "screenWidthPx", sw, "screenHeightPx", sh));
+        check(card.place(this, area).get("placement").equals("overlap"), "avoid overlay overlap");
+        ad.place(this, box.put("htmlId", "a"));
+        check(card.place(this, area).get("showing").equals(true), "HTML Native rendered");
+        int height = (int)card.state().get("heightPx");
+        View cardView = ((android.view.ViewGroup)root.getChildAt(initial+1)).getChildAt(0);
+        // The text-only fixture has no media. The SDK may remove the media container.
+        check(height > 0 && height == cardView.getHeight() && cardView.getWidth() == w
+                && card.state().get("widthPx").equals(w), "intrinsic native size " + height
+                + " " + cardView.getWidth() + "x" + cardView.getHeight() + " expected width " + w);
+        check(card.place(this, area.put("heightPx", height-1)).get("placement").equals("too_small"), "short card");
+        java.util.Map<String,Object> exact = card.place(this, area.put("heightPx", height));
+        check(exact.get("showing").equals(true), "exact card " + exact.get("placement"));
+        check(card.place(this, area.put("widthPx", w-12).put("heightPx", sh/2)).get("showing").equals(true)
+                && card.state().get("widthPx").equals(w-12), "resize without re-render");
+        card.destroy();
+        ad.destroy();
+        check(root.getChildCount() == initial && Wortise.slots.isEmpty(), "HTML cleanup");
     }
 
     // Invoke the public listener methods with local values. No clicks or requests go to an ad.

@@ -20,7 +20,7 @@ extension Scene {
             let outcome: String
             do {
                 try self.runTests()
-                outcome = "PASS iOS bridge, 5 formats, callbacks and cleanup"
+                outcome = "PASS iOS bridge, 5 formats, HTML placement, callbacks and cleanup"
             } catch let error as WFailure { outcome = "FAIL " + error.code + " " + error.message }
             catch { outcome = "FAIL unexpected test error" }
             let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -162,7 +162,97 @@ extension Scene {
         try check(!replacement.destroyed, "manager recreated after consent")
         replacement.destroy()
         try check(Wortise.shared.slots.isEmpty && controller.view.subviews.count == initial, "extra formats released")
+        try checkHtml(controller)
         try checkCallbacks()
+    }
+
+    private func checkHtml(_ controller: UIViewController) throws {
+        let root = controller.view!
+        let initial = root.subviews.count
+        let scale = root.window!.screen.scale
+        func px(_ n: CGFloat) -> Int { Int(round(n * scale)) }
+        let sw = px(root.bounds.width), sh = px(root.bounds.height)
+        let w = px(300), h = px(250)
+        let x = (sw-w)/2, y = (sh-h)/2
+        var box: WFields = ["htmlId": "a", "visible": true, "xPx": x, "yPx": y,
+                            "widthPx": w, "heightPx": h, "screenWidthPx": sw, "screenHeightPx": sh]
+        do {
+            _ = try slot("interstitial", ["htmlId": "a"])
+            throw WFailure("validation", "HTML accepts fullscreen")
+        } catch let error as WFailure where error.code == "bad_args" {}
+        let ad = try slot("banner", ["size": "mediumRectangle", "htmlId": "a"])
+        guard let banner = ad.banner, let host = banner.superview else { throw WFailure("missing", "No HTML banner") }
+        ad.didLoad(bannerAd: banner)
+        try check(host.isHidden, "HTML starts hidden")
+        do {
+            _ = try ad.show(controller, tryOnly: false)
+            throw WFailure("validation", "HTML visible without geometry")
+        } catch let error as WFailure where error.code == "unsupported" {}
+        let shown = count("shown")
+        func move(_ fields: WFields) throws -> String {
+            let result = try ad.place(WRequest(fields: fields))
+            return result["placement"] as? String ?? ""
+        }
+        try check(try move(box) == "visible", "HTML banner")
+        try check(!host.isHidden && px(host.frame.minX) == x && px(host.frame.minY) == y
+                  && px(host.bounds.width) == w && px(host.bounds.height) == h, "exact HTML bounds")
+        for i in 1...30 {
+            box["yPx"] = y - i
+            _ = try move(box)
+        }
+        try check(count("shown") == shown + 1 && px(host.frame.minY) == y-30 && ad.available, "scroll without reloading")
+        try check(ad.state()["yPx"] as? Int == y-30 && ad.state()["position"] as? String == "html", "HTML state")
+        box["widthPx"] = w-1
+        try check(try move(box) == "too_small" && host.isHidden, "never shrink creative")
+        box["widthPx"] = w
+        box["screenHeightPx"] = sh+5
+        try check(try move(box) == "viewport", "rotation race")
+        box["screenHeightPx"] = sh
+        box["yPx"] = 0
+        controller.additionalSafeAreaInsets.top = 20
+        root.layoutIfNeeded()
+        try check(try move(box) == "unsafe", "insets enforced")
+        controller.additionalSafeAreaInsets = .zero
+        root.layoutIfNeeded()
+        box["yPx"] = y
+        try check(try move(box) == "visible", "safe again")
+        try check(call("place", ["slot":"banner", "visible":false, "htmlId":"old"])["code"] as? String == "unknown_slot",
+                  "stale command")
+        try check(call("destroy", ["slot":"banner", "htmlId":"old"])["value"] as? Bool == true
+                  && ad.available && !host.isHidden, "stale command cannot destroy current slot")
+        let card = try slot("native", ["htmlId":"b"])
+        let native = WANativeAd()
+        native.headline = "Local fixture"
+        card.didLoad(nativeAd: native)
+        var area: WFields = ["htmlId":"b", "visible":true, "xPx":x, "yPx":px(88),
+                             "widthPx":w, "heightPx":sh-px(176), "screenWidthPx":sw, "screenHeightPx":sh]
+        func placeCard() throws -> String {
+            let result = try card.place(WRequest(fields: area))
+            return result["placement"] as? String ?? ""
+        }
+        try check(try placeCard() == "overlap", "avoid overlay overlap")
+        try check(call("place", ["slot":"banner", "htmlId":"a", "visible":false])["code"] == nil && host.isHidden,
+                  "hide via the bridge")
+        try check(call("place", ["slot":"banner", "htmlId":"a", "visible":true])["code"] as? String == "not_initialized",
+                  "HTML placement uses the initialization gate")
+        try check(try placeCard() == "visible", "HTML Native rendered")
+        let height = card.state()["heightPx"] as? Int ?? 0
+        guard let cardView = root.subviews.last?.subviews.first as? WANativeAdView else {
+            throw WFailure("missing", "No HTML native card")
+        }
+        // The text-only fixture has no media. Check the actual size after rendering.
+        try check(height > 0 && height == px(cardView.bounds.height) && px(cardView.bounds.width) == w
+                  && card.state()["widthPx"] as? Int == w, "intrinsic native size \(height) \(cardView.bounds)")
+        area["heightPx"] = height - 1
+        try check(try placeCard() == "too_small", "short card")
+        area["heightPx"] = height
+        try check(try placeCard() == "visible", "exact card")
+        area["widthPx"] = w-12
+        area["heightPx"] = sh-px(176)
+        try check(try placeCard() == "visible" && card.state()["widthPx"] as? Int == w-12, "resize without re-render")
+        card.destroy()
+        ad.destroy()
+        try check(root.subviews.count == initial && Wortise.shared.slots.isEmpty, "HTML cleanup")
     }
 
     // WAReward and WARevenueData have no public initializers. Exercise the same

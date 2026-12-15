@@ -3,6 +3,7 @@
 Plugin nativo con una API Lua para Android e iOS. Incluye App Open, banner, intersticial, rewarded, Native, ingresos por impresión, consentimiento y pruebas. Verificado con **JasperEngine nightly-20261213**. El juego entrega la configuración en memoria. Este repositorio no incluye servicios de configuración, credenciales ni binarios de las redes.
 
 - [Instalación, perfiles y compilación](docs/INTEGRATION.md)
+- [Banners y tarjetas Native en HTML/CSS](docs/HTML.md)
 - [Referencia de Lua y eventos](docs/API.md)
 - [Matriz comprobable de callbacks](docs/COVERAGE.md)
 - [Android Release, Billing y mediación](docs/ANDROID_RELEASE.md)
@@ -64,3 +65,18 @@ En modo de prueba, omitir `adUnitId` elige la [unidad pública del formato](http
 En producción, usa `test=false` de forma explícita e inyecta cada `adUnitId`. El juego debe controlar los límites de frecuencia, la elegibilidad y la persistencia de los premios. Libera el slot con `W.destroy` y la suscripción con `W.off` cuando ya no esperes eventos.
 
 El [ejemplo de integración](examples/Ads.lua) incluye los cinco formatos, ATT opcional, placements dinámicos, cierre de sesión de la escena y manejo de errores.
+
+## Colocar un anuncio en HTML
+
+Desde la versión 1.1.0, reserva un hueco en un documento de pantalla con `<div id="anuncio"></div>`. En el script del mismo GameObject, después del consentimiento, usa
+
+```lua
+local W = require("wortise")
+local doc = UIDocument(self.scene, self.entity)
+self.ad = W.bindHtml(doc, "#anuncio", {
+    slot = "noticias", format = "banner", size = "mediumRectangle",
+    adUnitId = config.noticias,
+})
+```
+
+El banner 300 × 250 sigue el desplazamiento del documento. El SDK ajusta el hueco, oculta la vista cuando se recorta y la recupera sin otra carga. Para una tarjeta usa `format="native"`, omite `size` y da al hueco el ancho deseado en CSS. Llama a `self.ad:destroy()` al salir. Consulta [cómo manejar listas y ventanas superpuestas](docs/HTML.md) y el ejemplo [HTML](examples/HtmlAds.html) y [Lua](examples/HtmlAds.lua).

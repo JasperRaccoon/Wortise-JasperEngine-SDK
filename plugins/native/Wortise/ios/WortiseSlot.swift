@@ -11,6 +11,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     private var loader: WANativeAdLoader?
     private var native: WANativeAd?
     private var overlay: WOverlay?
+    private var placement = "hidden"
     private var loadTimeout: DispatchWorkItem?
     private var showTimeout: DispatchWorkItem?
     private(set) var loading = false
@@ -96,7 +97,14 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     }
 
     private func observeLayout() {
-        overlay?.changed = { [weak self] in self?.simple("layout") }
+        overlay?.changed = { [weak self] in
+            guard let self = self, self.live else { return }
+            if self.options.htmlId != nil { self.invalidateHtml() }
+            else {
+                if self.visible { self.invalidateOverlappingHtml() }
+                self.simple("layout")
+            }
+        }
     }
 
     private func startLoading() {
@@ -122,6 +130,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     }
 
     func show(_ controller: UIViewController, tryOnly: Bool) throws -> Bool {
+        try wCheck(options.htmlId == nil, "unsupported", "Use the HTML binding's setVisible")
         try wCheck(!tryOnly || (options.format == "appOpen" && !options.managed), "unsupported", "Manual App Open only")
         guard available else {
             if tryOnly, let appOpen = fullscreen as? WAAppOpenAd {
@@ -149,25 +158,77 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
             else { fullscreen?.showAd(from: controller) }
         } else {
             if visible { return true }
-            for s in sdk.slots.values where s.visible && s.options.edge == options.edge {
+            for s in sdk.slots.values where s.visible && s.options.htmlId == nil && s.options.edge == options.edge {
                 throw WFailure("busy", "Hide the existing overlay at this edge")
             }
-            if let loader = loader, let ad = native, overlay == nil {
-                guard let root = JasperNative.view else { throw WFailure("not_ready", "No game view") }
-                let card = wortiseNativeCard()
-                overlay = WOverlay(card, root: root, options: options)
-                observeLayout()
-                guard loader.render(ad: ad, into: card) else {
-                    fail("show", "RENDER_ERROR", "Could not render native ad")
-                    throw WFailure("render_error", "Could not render native ad")
-                }
-                root.layoutIfNeeded()
-            }
+            try ensureCard()
             guard let overlay = overlay else { throw WFailure("not_loaded", "No ad view") }
+            invalidateOverlappingHtml()
             overlay.isHidden = false
             event("shown")
         }
         return true
+    }
+
+    private func ensureCard() throws {
+        guard let loader = loader, let ad = native, overlay == nil else { return }
+        guard let root = JasperNative.view else { throw WFailure("not_ready", "No game view") }
+        let card = wortiseNativeCard()
+        overlay = WOverlay(card, root: root, options: options)
+        observeLayout()
+        guard loader.render(ad: ad, into: card) else {
+            fail("show", "RENDER_ERROR", "Could not render native ad")
+            throw WFailure("render_error", "Could not render native ad")
+        }
+        root.layoutIfNeeded()
+    }
+
+    func invalidateHtml() {
+        guard live, options.htmlId != nil else { return }
+        placement = "invalidated"
+        if visible { try? hide() }
+        else { event("layout") }
+    }
+
+    private func invalidateOverlappingHtml() {
+        guard let frame = overlay?.frame else { return }
+        for slot in sdk.slots.values where slot.visible && slot.options.htmlId != nil {
+            if slot.overlay?.frame.intersects(frame) == true { slot.invalidateHtml() }
+        }
+    }
+
+    func place(_ q: WRequest) throws -> WFields {
+        try wCheck(try q.string("htmlId") == options.htmlId, "unknown_slot", "Binding has ended")
+        guard try q.flag("visible") else {
+            placement = "hidden"
+            try hide()
+            return ["showing": false, "placement": placement]
+        }
+        do {
+            try wCheck(available, "not_loaded", "Wait for loaded before placement")
+            try ensureCard()
+            guard let host = overlay else { throw WFailure("not_loaded", "No ad view") }
+            placement = try host.move(q, card: loader != nil)
+            if placement == "visible" {
+                for other in sdk.slots.values where other !== self && other.visible {
+                    if let frame = other.overlay?.frame, frame.intersects(host.frame) {
+                        placement = "overlap"
+                        break
+                    }
+                }
+            }
+            if placement != "visible" { try hide() }
+            else if !visible {
+                host.isHidden = false
+                event("shown")
+            }
+            return ["showing": visible, "placement": placement,
+                    "widthPx": Int(round(host.bounds.width * host.scale)),
+                    "heightPx": Int(ceil(host.bounds.height * host.scale - 0.0001))]
+        } catch {
+            try? hide()
+            throw error
+        }
     }
 
     func hide() throws {
@@ -191,16 +252,24 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
             "cooldownRemainingMs": cooldown, "inCooldown": cooldown > 0,
             "managed": options.managed, "autoReload": options.autoReload
         ]
+        if let id = options.htmlId {
+            result["htmlId"] = id
+            result["placement"] = placement
+            result["position"] = "html"
+        }
         if let host = overlay {
-            let scale = host.window?.screen.scale ?? host.traitCollection.displayScale
+            let scale = host.scale
             let safe = host.superview?.safeAreaInsets ?? .zero
             let inset = options.edge == "center" ? 0 : (options.edge == "top" ? safe.top : safe.bottom) + CGFloat(options.margin)
-            result["position"] = options.position
+            if options.htmlId != nil {
+                result["xPx"] = Int(round(host.frame.minX * scale))
+                result["yPx"] = Int(round(host.frame.minY * scale))
+            } else { result["position"] = options.position }
             result["width"] = host.bounds.width
             result["height"] = host.bounds.height
             result["widthPx"] = Int(round(host.bounds.width * scale))
             result["heightPx"] = Int(round(host.bounds.height * scale))
-            result["insetPx"] = Int(round(inset * scale))
+            result["insetPx"] = options.htmlId != nil ? 0 : Int(round(inset * scale))
             if let banner = banner {
                 result["collapsible"] = banner.isCollapsible
                 result["autoRefreshEnabled"] = banner.isAutoRefreshEnabled
@@ -237,7 +306,9 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
         manager?.destroy()
         manager = nil
         fullscreen?.destroy()
-        Wortise.emit("destroyed", ["slot": options.id, "format": options.format])
+        var result: WFields = ["slot": options.id, "format": options.format]
+        result["htmlId"] = options.htmlId
+        Wortise.emit("destroyed", result)
     }
 
     private func endPresentation() {
@@ -280,6 +351,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     private func shownAd() {
         dispatch { slot in
             if slot.shown || slot.consumed { return }
+            for other in slot.sdk.slots.values { other.invalidateHtml() }
             slot.showTimeout?.cancel()
             slot.sdk.presenting = slot
             slot.requested = false

@@ -5,8 +5,8 @@
 | Prueba | Verifica | Límite |
 |---|---|---|
 | Python | Perfiles de instalación, rutas, no sobrescritura, inyección para CI, SKAdNetwork y ficheros de referencia | Sin red de anuncios |
-| Lua 5.4 | API, callbacks diferidos, manejo de fallos, suscripciones, cinco formatos y ciclo de vida del ejemplo | Mock explícito |
-| JasperEngine nightly-20261213 | Crear un proyecto limpio, instalar, fusionar plugin.yaml, iniciar Play, ejecutar el mock y exportar Android e iOS | Las comprobaciones de artefactos se realizan después de la exportación |
+| Lua 5.4 | API, callbacks diferidos, manejo de fallos, suscripciones, cinco formatos, anclaje HTML, escalado y ciclo de vida de los ejemplos | Mock explícito |
+| JasperEngine nightly-20261213 | Crear un proyecto limpio, instalar, fusionar plugin.yaml, iniciar Play, probar la lista HTML y exportar Android e iOS | El motor mide y desplaza HTML real. El mock representa los anuncios. |
 | Android API 34 x86_64 | Puente Java real del motor, entrada por reflexión, serialización, 35 listeners, construcción de los cinco formatos, eventos, privacidad, pausa, destrucción y renderizado Native | El APK de pruebas elimina INTERNET. Los callbacks se inyectan con fixtures locales. |
 | iOS Simulator 26.5 arm64 | Puente Objective-C real, clase y selector de entrada, 35 métodos delegados, cinco formatos, privacidad, pausa, destrucción y renderizado Native | El runner no pide anuncios, red, consentimiento ni ATT. Usa datos sintéticos. |
 | Xcode 26.6 para iPhone | Enlace del producto WortiseSDK con sus adaptadores en arm64 de dispositivo | Compilación sin firma. No equivale a instalar en un iPhone. |
@@ -15,6 +15,22 @@
 Los runners móviles usan las dependencias oficiales. Solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas comprueban los 35 métodos por plataforma. Android invoca cada método de listener por reflexión con datos de control. iOS verifica los 35 selectores y llama a 29 métodos de delegado. Para los cinco avisos de ingresos y la finalización rewarded, iOS prueba la conversión de valores que usan los delegados porque `WARevenueData` y `WAReward` no tienen inicializador público. Las pruebas de clic inyectan una notificación en el listener sin interactuar con ningún anuncio.
 
 Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que reconocen cambios de márgenes sin cambiar su tamaño y vuelven a retirarse. En Play se puede elegir un [resultado simulado](API.md#casos-de-prueba-sin-red-en-el-editor) para probar fallos y recompensas tardías.
+
+## Pruebas del anclaje HTML
+
+- [Lua](../tests/lua/html.lua) simula una pantalla con bandas, otro Canvas Scaler, recorte, escala no uniforme y un contenedor desplazable. Prueba cambio de tamaño, desplazamiento fraccionario, refresco, ocultación con una respuesta en vuelo, obstrucción por otro anuncio, renovación del consentimiento, `NO_FILL`, error de render, reutilización de slot y desaparición del documento. Comprueba que 60 fotogramas estáticos no generan órdenes adicionales.
+- [Play](../tests/engine.py) instala los dos módulos Lua, crea el documento desde [HtmlAds.html](../examples/HtmlAds.html) y adjunta [HtmlAds.lua](../examples/HtmlAds.lua). Ejecuta el ejemplo con MREC y Native. Verifica movimiento, recorte parcial, diálogos, menús de otra capa, visibilidad, reemplazo del elemento, restauración del tamaño y retirada del listener.
+- Los runners de [Android](../tests/android/app/src/main/java/io/jasper/wortise/BridgeTests.java) y [iOS](../tests/ios/BridgeTests.swift) pasan al plugin cajas de pantalla sintéticas. Verifican las vistas nativas de ambos formatos, 30 movimientos sin otro `shown`, un hueco un píxel menor, geometría previa a una rotación, zona segura, solapamiento, identificadores ya retirados y liberación. La tarjeta de prueba solo tiene texto. Su altura se contrasta con la de la vista real que creó Wortise.
+
+Los comandos de los apartados siguientes incluyen estas pruebas. Para validar una campaña concreta, completa además la lista manual con sus unidades de prueba.
+
+## Verificación de la versión 1.1.0 del 15 de diciembre de 2026 UTC
+
+- Los tests de instalación, Lua y Play con la nightly 20261213 pasaron. Los tres perfiles de Android conservaron las dependencias y permisos esperados. Se contrastaron los 35 callbacks de cada plataforma con los artefactos de Android general 1.8.0, Families 1.8.1 e iOS 1.8.1.
+- El emulador Android API 34 x86_64 ejecutó el runner con ambos SDK. El simulador iOS 26.5 arm64 ejecutó el runner de UIKit. Xcode 26.6 enlazó para iPhone sin firma.
+- En copias temporales del juego exportado se sustituyó la carga de red por callbacks locales para comprobar el recorrido desde el rectángulo HTML hasta las vistas móviles. En las dos pantallas de prueba (1080 × 2400 y 1206 × 2622), el centro del MREC y el de la tarjeta Native quedaron a menos de medio píxel por eje del centro de su hueco. Las vistas siguieron el desplazamiento, se ocultaron al quedar recortadas y reaparecieron al volver. En Android se comprobó también la ocultación al perder el foco por el aviso de pantalla completa.
+- Tras retirar esas modificaciones se comprobaron los archivos empaquetados y se arrancó el juego con el plugin del repositorio. Pasaron `WortiseProbe PASS android` y `WortiseProbe PASS ios`. El juego también se enlazó para iPhone arm64 sin firma.
+- R8 procesó los dos proyectos Android de prueba, uno solo con Wortise y otro con RevenueCat 11.10.0 y Play Billing 9.1.0. El verificador encontró los siete adaptadores en los DEX y cero avisos de clases ausentes. Se mantienen los tres avisos Kotlin de Companion de la dependencia, detallados en [Android Release](ANDROID_RELEASE.md).
 
 ## Resultados de la verificación del 14 de diciembre de 2026 UTC
 
@@ -108,7 +124,7 @@ En Mac usa el directorio fuente exportado completo y ejecuta
 python3 tests/probe.py --ios-app "$SOURCE/workspaces/xcode/build/data/Build/Products/Debug-iphonesimulator/JasperEngine.app"
 ```
 
-El destino `generic/platform=iOS` comprueba el enlace arm64 de dispositivo. Para ejecutar `tests/probe.py`, conserva `ANDROID_SERIAL` o `SIMULATOR_UDID` del apartado correspondiente con el dispositivo virtual arrancado. El script valida el paquete de prueba, el ID público de Google y los dos archivos Lua empaquetados antes de instalar. Sustituye la app de prueba `io.jasper.wortise.probe`, busca `WortiseProbe PASS android` o `WortiseProbe PASS ios` del proceso y detiene el juego. Un resultado en Play con el mock no representa esta prueba.
+El destino `generic/platform=iOS` comprueba el enlace arm64 de dispositivo. Para ejecutar `tests/probe.py`, conserva `ANDROID_SERIAL` o `SIMULATOR_UDID` del apartado correspondiente con el dispositivo virtual arrancado. El script valida el paquete de prueba, el ID público de Google, los dos módulos Lua del SDK y el script de la sonda empaquetados antes de instalar. Sustituye la app de prueba `io.jasper.wortise.probe`, busca `WortiseProbe PASS android` o `WortiseProbe PASS ios` del proceso y detiene el juego. Un resultado en Play con el mock no representa esta prueba.
 
 ## Lista para QA con unidades de prueba
 
@@ -121,3 +137,4 @@ Para verificar demanda hace falta una app key configurada en Wortise. Inyéctala
 5. Contrasta el cierre de rewarded sin completar con un intento exitoso. Registra solo tipo, fase y resultado. Verifica que una misma transacción no recibe dos premios. Usa una cuenta y economía de prueba.
 6. Comprueba NO_FILL, pérdida de conexión y espera por cooldown. Una respuesta NO_FILL comprueba la ruta de error. No demuestra una presentación correcta.
 7. Verifica cambios de escena y destrucción. Los slots retirados no deben volver a emitir recompensas. No exijas ingresos positivos en modo test.
+8. En el [ejemplo HTML](HTML.md), prueba una unidad de banner MREC y una de Native por separado. Desplaza desde un margen, gira el móvil y abre un diálogo. Comprueba que el contenido aparece entero, desaparece al recortarse y no tapa controles. Revisa la identificación publicitaria y los controles de privacidad de la tarjeta con medios. Distingue `shown` de `impression`. No pulses anuncios.

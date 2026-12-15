@@ -21,7 +21,9 @@ El plugin no descarga configuración. Puedes pasar tablas ya disponibles en el j
 python3 tools/install.py /ruta/al/juego
 ```
 
-También puedes copiar `plugins/native/Wortise/` a la misma ruta bajo la raíz del proyecto y `lua/wortise.lua` a la carpeta Lua de ese proyecto. El nombre **Wortise** debe conservarse, ya que el exportador lo usa para el namespace de recursos. Para un `luaDir` no estándar usa `--lua-dir scripts/lua`, relativo a la raíz del proyecto. El módulo se importa con `require("wortise")`.
+También puedes copiar `plugins/native/Wortise/` a la misma ruta bajo la raíz del proyecto y los dos archivos `lua/wortise.lua` y `lua/wortise_html.lua` a la carpeta Lua de ese proyecto. El nombre **Wortise** debe conservarse, ya que el exportador lo usa para el namespace de recursos. Para un `luaDir` no estándar usa `--lua-dir scripts/lua`, relativo a la raíz del proyecto. El módulo se importa con `require("wortise")`.
+
+Si actualizas desde la versión 1.0, revisa los cambios locales, especialmente si personalizaste la tarjeta. Instala el plugin y los dos módulos de la misma versión. Vuelve a exportar y compilar para incorporar la operación nativa de [anclaje a HTML](HTML.md) en Android e iOS. Los anuncios con posición fija conservan su API.
 
 `--check` comprueba contenidos sin escribir. Al actualizar, revisa diferencias y añade `--force` para reemplazar los archivos del SDK. El instalador conserva archivos ajenos y nunca borra versiones antiguas ni edita `project.yaml`. Al migrar desde otro wrapper, elimina las dependencias, clases y entradas duplicadas de aquel wrapper. Mantén una única integración de Google Mobile Ads por plataforma.
 

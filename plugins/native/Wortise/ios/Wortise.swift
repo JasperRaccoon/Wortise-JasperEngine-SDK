@@ -68,6 +68,9 @@ struct WRequest {
     }
 
     @objc public func applicationWillTerminate() { clear() }
+    @objc public func applicationWillResignActive() {
+        for slot in slots.values { slot.invalidateHtml() }
+    }
 
     @objc(invoke:call:) public static func invoke(_ args: [Any], call: JasperNativeCall) {
         JasperNative.run(onMainThread: {
@@ -126,6 +129,10 @@ struct WRequest {
             if op == "isDestroyed" { call.resolve(current?.destroyed ?? true); return }
             if op == "destroy" {
                 if let slot = current {
+                    if q.fields["htmlId"] != nil, try q.string("htmlId") != slot.options.htmlId {
+                        call.resolve(true)
+                        return
+                    }
                     try wCheck(slot !== presenting, "busy", "Dismiss fullscreen ad first")
                     slot.destroy()
                 }
@@ -136,11 +143,28 @@ struct WRequest {
             switch op {
             case "state": call.resolve(slot.state())
             case "assets": call.resolve(try slot.assets())
+            case "place":
+                try wCheck(try q.string("htmlId") == slot.options.htmlId, "unknown_slot", "Binding has ended")
+                if try q.flag("visible") {
+                    do {
+                        try gate()
+                        _ = try controller()
+                        try wCheck(JasperNative.window?.rootViewController?.presentedViewController == nil,
+                                   "busy", "Wait for the game view")
+                    } catch {
+                        slot.invalidateHtml()
+                        throw error
+                    }
+                }
+                call.resolve(try slot.place(q))
             case "show", "tryToShow":
                 try gate()
                 let presenter = try controller()
                 call.resolve(try slot.show(presenter, tryOnly: op == "tryToShow"))
-            case "hide": try slot.hide(); call.resolve(true)
+            case "hide":
+                try wCheck(slot.options.htmlId == nil, "unsupported", "Use the HTML binding's setVisible")
+                try slot.hide()
+                call.resolve(true)
             case "setRefresh":
                 try slot.setRefresh(q.number("refreshSeconds", -1, 0...120))
                 call.resolve(true)
@@ -292,6 +316,7 @@ struct WRequest {
         cooldowns = cooldowns.filter { $0.value > now }
         let options = try WOptions(q, testing: test)
         let old = slots[options.id]
+        try wCheck(old == nil || options.htmlId == nil, "busy", "Release the previous slot before binding")
         let next = WSlot(options)
         try wCheck(next.cooldown == 0, "cooldown", "Wait before retrying this unit")
         if let old = old {

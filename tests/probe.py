@@ -30,7 +30,7 @@ def sample(path):
 
 
 def check_scripts(read):
-    for path in ("examples/WortiseProbe.lua", "lua/wortise.lua"):
+    for path in ("examples/WortiseProbe.lua", "lua/wortise.lua", "lua/wortise_html.lua"):
         expected = ROOT.parent / path
         require(read(expected.name) == expected.read_bytes(), "Re-export and build the current " + expected.name)
 

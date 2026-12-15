@@ -45,7 +45,7 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
 
 ## Operaciones y límites
 
-Se comprueban las 27 funciones públicas de Lua, las 24 operaciones de puente y las firmas
+Se comprueban las 28 funciones públicas de Lua, las 25 operaciones de puente y las firmas
 de inicio y consentimiento. Algunas operaciones son específicas de una plataforma. El resto
 de la API Lua administra la disponibilidad del plugin y las suscripciones.
 
@@ -63,6 +63,7 @@ de la API Lua administra la disponibilidad del plugin y las suscripciones.
 | Intersticial y recompensa | InterstitialAd, RewardedAd | WAInterstitialAd, WARewardedAd | load, show, completed, rewarded |
 | Banner | BannerAd, AdSize | WABannerAd, WAAdSize | load, show, hide, setRefresh, layout, hidden, pause/resume solo en Android |
 | Native | NativeAdLoader, NativeAdView | WANativeAdLoader, WANativeAdView | load, assets, show, hide, layout, hidden |
+| Anclaje HTML | WortiseHtml, FrameLayout | WOverlay, UIView | bindHtml, setVisible, sync, destroy. El puente usa place internamente. |
 | Solicitudes | RequestParameters | WARequestParameters | agent, collapsible |
 | Consulta y liberación | isAvailable, cooldownRemainingMs, destroy | isAvailable, cooldownRemaining, destroy | isLoaded, state, isDestroyed, destroy, destroyAll, destroyed |
 | Fallos | AdError y validaciones | WAAdError y validaciones | failed, error, callback de cada comando |

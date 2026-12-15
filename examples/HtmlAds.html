@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Noticias</title>
+<style>
+    body { margin: 0; background: #101725; color: #eef4ff; font-family: system-ui; }
+    #feed { width: 100%; height: 100vh; overflow-y: auto; overflow-x: hidden; }
+    .page { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    article { margin: 20px auto; width: 86%; padding: 18px; box-sizing: border-box;
+              background: #1c2a41; border-radius: 12px; }
+    h2 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0; font-size: 16px; }
+    #ad { width: 300px; height: 250px; margin: 32px auto; }
+    #ad.card { width: 90%; }
+    #ad.preview { background: #263a52; color: #b6d2fb; text-align: center; }
+    .space { height: 65vh; }
+</style>
+</head>
+<body>
+<div id="feed">
+    <div class="page">
+        <article><h2>Noticias</h2><p>Desliza la lista para leer las novedades.</p></article>
+        <div id="ad"></div>
+        <article><h2>Próximo evento</h2><p>El torneo de fin de semana comienza el viernes.</p></article>
+        <article><h2>Desafío semanal</h2><p>Completa tres carreras para desbloquear la siguiente pista.</p></article>
+        <div class="space"></div>
+    </div>
+</div>
+</body>
+</html>

@@ -54,7 +54,8 @@ def install(project, lua=None, audience="general", google_from_env=None, force=F
     if not (project / "project.yaml").is_file():
         raise ValueError("Expected project.yaml in the game root")
     lua_path = lua_dir(project, lua)
-    files = {lua_path / "wortise.lua": (ROOT / "lua/wortise.lua").read_bytes()}
+    files = {lua_path / name: (ROOT / "lua" / name).read_bytes()
+             for name in ("wortise.lua", "wortise_html.lua")}
     for path in (ROOT / PLUGIN).rglob("*"):
         rel = path.relative_to(ROOT)
         if not path.is_file() or path.suffix == ".meta" or any(part.startswith(".") for part in rel.parts):

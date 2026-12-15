@@ -3,6 +3,7 @@ import WortiseSDK
 
 struct WOptions: Equatable {
     let id, format, unit, position, size, agent: String
+    let htmlId: String?
     let managed, autoReload, collapsible: Bool
     let refresh, width, maxHeight, margin: Int
 
@@ -26,6 +27,10 @@ struct WOptions: Equatable {
         autoReload = try q.flag("autoReload", managed)
         try wCheck(format == "appOpen" || !(managed || autoReload), "bad_args", "App Open option")
         collapsible = try q.flag("collapsible")
+        htmlId = q.fields["htmlId"] == nil ? nil : try q.string("htmlId")
+        try wCheck(htmlId == nil || ((format == "banner" || format == "native") && !collapsible
+                   && q.fields["margin"] == nil && q.fields["position"] == nil), "bad_args",
+                   "HTML requires a banner or native view without position, margin or collapsible")
         try wCheck(!collapsible || (format == "banner" && size == "adaptive" && position != "center"),
                    "bad_args", "Collapsible requires anchored adaptive banner")
         refresh = try q.number("refreshSeconds", -1, 0...120)
@@ -73,8 +78,12 @@ final class WOverlay: UIView {
     var height: NSLayoutConstraint?
     private var lastFrame = CGRect.null
     private var lastInsets: UIEdgeInsets?
+    private let html: Bool
+    private var lastRootSize = CGSize.zero
+    private var resize: NSKeyValueObservation?
 
     init(_ content: UIView, root: UIView, options: WOptions, size: CGSize? = nil) {
+        html = options.htmlId != nil
         super.init(frame: .zero)
         isHidden = true
         translatesAutoresizingMaskIntoConstraints = false
@@ -84,13 +93,15 @@ final class WOverlay: UIView {
         let guide = root.safeAreaLayoutGuide
         let margin = CGFloat(options.margin)
         let edge: NSLayoutConstraint
-        switch options.edge {
+        switch html ? "html" : options.edge {
+        case "html": edge = topAnchor.constraint(equalTo: root.topAnchor)
         case "top": edge = topAnchor.constraint(equalTo: guide.topAnchor, constant: margin)
         case "bottom": edge = bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -margin)
         default: edge = centerYAnchor.constraint(equalTo: guide.centerYAnchor)
         }
         let horizontal: NSLayoutConstraint
-        if options.position.hasSuffix("Left") { horizontal = leftAnchor.constraint(equalTo: guide.leftAnchor) }
+        if html { horizontal = leftAnchor.constraint(equalTo: root.leftAnchor) }
+        else if options.position.hasSuffix("Left") { horizontal = leftAnchor.constraint(equalTo: guide.leftAnchor) }
         else if options.position.hasSuffix("Right") { horizontal = rightAnchor.constraint(equalTo: guide.rightAnchor) }
         else { horizontal = centerXAnchor.constraint(equalTo: guide.centerXAnchor) }
         NSLayoutConstraint.activate([
@@ -103,10 +114,19 @@ final class WOverlay: UIView {
             width?.isActive = true
             height = heightAnchor.constraint(equalToConstant: size.height)
             height?.isActive = true
+        } else if html {
+            width = widthAnchor.constraint(equalToConstant: root.safeAreaLayoutGuide.layoutFrame.width)
+            width?.isActive = true
         } else {
             widthAnchor.constraint(equalTo: guide.widthAnchor).isActive = true
         }
         root.layoutIfNeeded()
+        if html {
+            lastRootSize = root.bounds.size
+            lastInsets = root.safeAreaInsets
+            lastFrame = frame
+            resize = root.observe(\.bounds) { [weak self] _, _ in self?.notifyLayout() }
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -119,12 +139,55 @@ final class WOverlay: UIView {
         notifyLayout()
     }
 
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        notifyLayout()
+    }
+
     private func notifyLayout() {
         guard let changed = changed, let root = superview, !bounds.isEmpty,
-              frame != lastFrame || root.safeAreaInsets != lastInsets else { return }
+              (html ? frame.size != lastFrame.size : frame != lastFrame)
+              || root.safeAreaInsets != lastInsets || root.bounds.size != lastRootSize else { return }
         lastFrame = frame
         lastInsets = root.safeAreaInsets
+        lastRootSize = root.bounds.size
         changed()
+    }
+
+    var scale: CGFloat { window?.screen.scale ?? traitCollection.displayScale }
+
+    // Measure the card using its intrinsic height. The engine can reserve more
+    // space but must never stretch, crop or rescale the provider's creative.
+    func move(_ q: WRequest, card: Bool) throws -> String {
+        guard let root = superview else { throw WFailure("not_ready", "No game view") }
+        let sw = try q.number("screenWidthPx", 0, 1...65535)
+        let sh = try q.number("screenHeightPx", 0, 1...65535)
+        let x = try q.number("xPx", -1, 0...sw), y = try q.number("yPx", -1, 0...sh)
+        let w = try q.number("widthPx", 0, 0...sw), h = try q.number("heightPx", -1, 0...sh)
+        try wCheck(x >= 0 && y >= 0 && w > 0 && h >= 0 && x + w <= sw && y + h <= sh,
+                   "bad_args", "Expected an HTML box inside the game surface")
+        guard Int(round(root.bounds.width * scale)) == sw, Int(round(root.bounds.height * scale)) == sh
+            else { return "viewport" }
+        let box = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale,
+                         width: CGFloat(w) / scale, height: CGFloat(h) / scale)
+        if card {
+            guard box.width >= 136 else { return "too_small" }
+            if width?.constant != box.width {
+                width?.constant = box.width
+                root.layoutIfNeeded()
+            }
+        }
+        guard !bounds.isEmpty else { throw WFailure("not_ready", "Waiting for ad layout") }
+        let left = round((box.midX - bounds.width / 2) * scale) / scale
+        let top = round((box.midY - bounds.height / 2) * scale) / scale
+        let target = CGRect(origin: CGPoint(x: left, y: top), size: bounds.size)
+        guard box.insetBy(dx: -0.001, dy: -0.001).contains(target) else { return "too_small" }
+        guard root.safeAreaLayoutGuide.layoutFrame.insetBy(dx: -0.001, dy: -0.001).contains(target)
+            else { return "unsafe" }
+        UIView.performWithoutAnimation {
+            self.transform = CGAffineTransform(translationX: left, y: top)
+        }
+        return "visible"
     }
 }
 

@@ -79,6 +79,70 @@ def public_id(file):
     return re.search(r"ca-app-pub-[0-9]+~[0-9]+", (ROOT / file).read_text())[0]
 
 
+def check_html():
+    """Use actual RmlUi layout, the scene Canvas Scaler, onDraw and the mock queue."""
+    def lua(code):
+        return tool("eval_lua", code=code).get("values", [])
+
+    def wait(condition):
+        try:
+            tool("wait", until=condition, timeout_seconds=5)
+        except RuntimeError as err:
+            print("HTML diagnostics", lua("return htmlAd.reason, htmlAd.showing, htmlDoc.visible, "
+                                         "htmlBox:getBoundingClientRect().width, htmlBox:getBoundingClientRect().height, "
+                                         "htmlBox:getBoundingClientRect().top, htmlFeed.scrollTop, Engine.viewRect.height"))
+            raise AssertionError(condition) from err
+
+    lua("""htmlDoc = object("HtmlAds", "UIDocument")
+           htmlBox = htmlDoc:getElementById("ad")
+           htmlFeed = htmlDoc:getElementById("feed")
+           htmlPanel = htmlDoc:getScript("HtmlAds")
+           htmlAd = htmlPanel:open("html-test", "banner", nil, true)""")
+    wait("htmlAd.showing and htmlAd.element ~= nil")
+    lua('require("wortise").state("html-test", function(state) htmlState = state end)')
+    wait("htmlState ~= nil")
+    assert lua("return htmlState.position, htmlState.widthPx, htmlState.heightPx") == ["html", 300, 250]
+    lua("htmlFeed.scrollTop = 12")
+    wait("htmlFeed.scrollTop > 0 and htmlAd.showing and not htmlAd.pending")
+    lua('require("wortise").state("html-test", function(state) htmlMoved = state end)')
+    wait("htmlMoved ~= nil")
+    assert lua("return htmlMoved.yPx < htmlState.yPx, htmlMoved.showing") == [True, True]
+    lua("htmlFeed.scrollTop = htmlBox:getBoundingClientRect().top + 30")
+    wait("not htmlAd.showing")
+    lua("htmlFeed.scrollTop = 0")
+    wait("htmlAd.showing")
+    lua("htmlDoc:hide()")
+    wait("not htmlAd.showing")
+    lua("htmlDoc:show()")
+    wait("htmlAd.showing")
+    lua("htmlPanel:setMenuOpen(true)")
+    wait("not htmlAd.showing")
+    lua("htmlPanel:setMenuOpen(false)")
+    wait("htmlAd.showing")
+    lua("htmlBox.style.visibility = 'hidden'")
+    wait("not htmlAd.showing")
+    lua("htmlBox.style.visibility = 'visible'")
+    wait("htmlAd.showing")
+    lua("""htmlDoc.body:insertAdjacentHTML("beforeend", '<dialog id="modal">Demo</dialog>')
+           htmlModal=htmlDoc:getElementById("modal")
+           htmlModal:showModal()""")
+    wait("not htmlAd.showing")
+    lua("htmlModal:close()")
+    wait("htmlAd.showing")
+    lua("htmlBox:remove()")
+    wait("not htmlAd.showing")
+    lua("htmlFeed:insertAdjacentHTML('afterbegin', '<div id=\"ad\"></div>'); htmlBox = htmlDoc:getElementById('ad')")
+    wait("htmlAd.showing")
+    lua("htmlPanel:close()")
+    wait("htmlAd.destroyed and not Engine.onDraw:has(htmlAd.tag)")
+    assert lua("return htmlBox:getBoundingClientRect().width, htmlBox:getBoundingClientRect().height") == [300,250]
+    lua('htmlAd = htmlPanel:open("html-card", "native", nil, true)')
+    wait("htmlAd.showing")
+    lua("htmlPanel:close()")
+    wait("htmlAd.destroyed")
+    print("PASS HTML example in Play, MREC, Native, scroll clipping, dialogs, replacement and teardown", flush=True)
+
+
 try:
     rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo={"name":"wortise-test","version":"1"}))
     rpc("notifications/initialized", {}, True)
@@ -124,6 +188,10 @@ try:
     entity = tool("create_entity", scene=scene, type="empty", name="Probe")
     tool("create_script", kind="lua", name="WortiseProbe", content=(ROOT / "examples/WortiseProbe.lua").read_text(),
          scene=scene, entity=entity["entity_id"])
+    (project / "assets/html-ad.html").write_bytes((ROOT / "examples/HtmlAds.html").read_bytes())
+    ui = tool("create_ui_document", scene=scene, html="assets/html-ad.html", name="HtmlAds")
+    tool("create_script", kind="lua", name="HtmlAds", content=(ROOT / "examples/HtmlAds.lua").read_text(),
+         scene=scene, entity=ui["document"]["entity"]["id"])
     tool("save_scene", scene=scene)
     tool("save_project")
     tool("play", action="start", scene=scene, timeout_seconds=180)
@@ -132,12 +200,14 @@ try:
         result = tool("eval_lua", code="return wortiseProbeResult")["values"][0]
         assert result == "PASS", result
         print("PASS editor Play + real Native mock delivery", flush=True)
+        check_html()
     finally:
         tool("play", action="stop")
     tool("build_project", mode="source", output_dir=str(output), overwrite=True, timeout_seconds=900)
     gradle = output / "workspaces/androidstudio"
     xcode = output / "workspaces/xcode"
     assert (gradle / "np-Wortise/build.gradle").is_file()
+    assert (output / "project/plugins/native/Wortise/android/WortiseHtml.java").is_file()
     assert "io.jasper.wortise.Wortise" in next(gradle.rglob("JasperNativeRegistry.java")).read_text()
     deps = (gradle / "nativeplugins/build.gradle").read_text()
     assert "com.wortise:android-sdk" in deps

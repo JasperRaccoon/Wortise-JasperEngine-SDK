@@ -123,10 +123,34 @@ Las distancias son enteros en dp de Android o puntos de iOS. Las vistas se ancla
 
 - `position` admite topLeft, top, topRight, center, bottomLeft, bottom y bottomRight. Por defecto bottom. Solo se permite una vista visible en cada banda superior, central o inferior. Una tarjeta Native ocupa el ancho seguro completo. `margin` añade separación vertical al borde elegido.
 - `adaptive` es el banner anclado por defecto. Acepta `width` y usa el ancho seguro si se omite. `collapsible=true` requiere este tamaño en la banda superior o inferior. La posición del despliegue coincide con la del banner y solo se solicita para el primer anuncio de esa instancia.
-- `inline` acepta `width` y un máximo opcional `height`. El SDK determina la altura final. La API ofrece un overlay en la vista nativa del juego, sin vincularlo a un scroll de Lua.
+- `inline` acepta `width` y un máximo opcional `height`. El SDK determina la altura final. Para desplazarlo con un documento usa `W.bindHtml`.
 - `banner`, `largeBanner`, `mediumRectangle`, `leaderboard` equivalen a 320×50, 320×100, 300×250 y 728×90. También se admiten `height50`, `height90`, `height250`, `height280`, `custom` y `matchView`. Los dos últimos requieren `width` y `height`. Escoge medidas que quepan en pantalla.
 - `refreshSeconds` admite 0 para desactivar o un entero de 30 a 120. Omitirlo conserva el valor del proveedor. El puente convierte a milisegundos en Android. Deja los reintentos y refrescos del banner al SDK.
 - Para cambiar el diseño de Native, edita `android/res/layout/wortise_native_card.xml` y `wortiseNativeCard()` en `ios/WortiseViews.swift`. Conserva los enlaces a headline, llamada a la acción, opciones, identificación publicitaria y un espacio de medios de al menos 120×120. La interacción la gestiona el SDK.
+
+### Anclaje a un elemento HTML
+
+`local ad = W.bindHtml(document, selector, config [, cb])` crea el slot y devuelve un controlador de tipo `WortiseHtmlBinding`. Úsalo después del consentimiento. El primer argumento es un `UIDocument` de pantalla. El segundo es un selector CSS como `"#anuncio"`. Se sigue el primer elemento coincidente, incluso si cambia tras recargar el documento. [Guía, medición y límites](HTML.md).
+
+| Opción | Uso |
+|---|---|
+| `slot`, `adUnitId`, `agent` | Las mismas reglas que en `load`. El slot debe estar libre. |
+| `format` | `banner` por defecto o `native`. |
+| `size`, `width`, `height`, `refreshSeconds` | Opciones del banner. El tamaño por defecto es `mediumRectangle`. Las medidas solicitadas al proveedor están en dp o puntos. |
+| `autoSize` | True por defecto. Ajusta el ancho y la altura del hueco para banners y solo la altura para Native. Con false el juego reserva todo el espacio. |
+| `when` | Función Lua opcional sin argumentos. Devuelve true solo si el anuncio puede estar a la vista. Se evalúa al dibujar, sin enviarla al código nativo. |
+
+El callback de carga y los eventos conservan los significados de `load`. El controlador gestiona la presentación. Omite `position`, `margin` y los banners desplegables. Los comandos directos `W.show` y `W.hide` rechazan un slot vinculado.
+
+| Controlador | Efecto |
+|---|---|
+| `ad:setVisible(false)` | Oculta la vista de inmediato mediante el puente. Mantiene el anuncio cargado. |
+| `ad:setVisible(true)` | Vuelve a comprobar visibilidad y espacio antes de mostrar. |
+| `ad:sync()` | Evalúa de nuevo el documento. La actualización por fotograma ya es automática. |
+| `ad:destroy()` | Retira suscripciones, restaura las dimensiones que escribió el SDK y libera el slot. Puede repetirse. |
+| `ad.slot`, `ad.showing`, `ad.destroyed`, `ad.reason` | Identificador local, visibilidad confirmada, fin del vínculo y último estado o código de fallo. |
+
+En un slot HTML, `W.state` y los eventos de vista incluyen `htmlId`, `position="html"` y `placement`. Una vez colocada la vista, `xPx` e `yPx` representan su esquina superior izquierda en píxeles de pantalla. Los eventos `shown` y `hidden` indican cambios de visibilidad. El movimiento sin cambio de tamaño se consulta con `W.state`. El evento `destroyed` identifica el vínculo que se retiró. Una nueva solicitud de consentimiento destruye también estos vínculos.
 
 ## Control de cada slot
 

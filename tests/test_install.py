@@ -31,6 +31,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.yaml.read_bytes(), before)
         lua = self.project / "game scripts/wortise.lua"
         self.assertEqual(lua.read_bytes(), (ROOT / "lua/wortise.lua").read_bytes())
+        self.assertEqual(lua.with_name("wortise_html.lua").read_bytes(), (ROOT / "lua/wortise_html.lua").read_bytes())
         self.assertEqual(install.install(self.project), 0)
         lua.write_text("custom")
         with self.assertRaises(ValueError):

@@ -38,7 +38,7 @@ import static io.jasper.wortise.Wortise.*;
 /** One lifecycle per placement. An event from a replaced SDK object cannot affect its successor. */
 final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, RewardedAd.Listener,
         BannerAd.Listener, NativeAdLoader.Listener {
-    final String id, format, unit, position, size, agent;
+    final String id, format, unit, position, size, agent, htmlId;
     final boolean managed, autoReload, collapsible;
     final int refresh, width, maxHeight, margin;
     boolean loading;
@@ -49,6 +49,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     private NativeAd nativeAd;
     private NativeAdView card;
     private FrameLayout host;
+    private WortiseHtml html;
+    private String placement = "hidden";
     private final Rect lastFrame = new Rect();
     private int lastInset = -1;
     private boolean loaded, visible, paused, shown, requested, completed, closed, enginePaused;
@@ -80,6 +82,10 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         autoReload = flag(q, "autoReload", managed);
         require(format.equals("appOpen") || !(managed || autoReload), "bad_args", "App Open option");
         collapsible = flag(q, "collapsible", false);
+        htmlId = q.has("htmlId") ? string(q, "htmlId", null) : null;
+        require(htmlId == null || ((format.equals("banner") || format.equals("native"))
+                && !collapsible && !q.has("margin") && !q.has("position")), "bad_args",
+                "HTML requires a banner or native view without position, margin or collapsible");
         require(!collapsible || (format.equals("banner") && size.equals("adaptive") && !position.equals("center")),
                 "bad_args", "Collapsible requires anchored adaptive banner");
         refresh = number(q, "refreshSeconds", -1, 0, 120);
@@ -93,7 +99,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     }
 
     boolean same(WortiseSlot other) {
-        return unit.equals(other.unit) && format.equals(other.format) && position.equals(other.position)
+        return htmlId == null && other.htmlId == null
+                && unit.equals(other.unit) && format.equals(other.format) && position.equals(other.position)
                 && size.equals(other.size) && agent.equals(other.agent) && managed == other.managed
                 && autoReload == other.autoReload && collapsible == other.collapsible && refresh == other.refresh
                 && width == other.width && maxHeight == other.maxHeight && margin == other.margin;
@@ -153,8 +160,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                 banner.setAdUnitId(unit);
                 if (refresh >= 0) setRefresh(refresh);
                 attach(activity, banner);
-                int maxWidth = (int)Math.floor((((View)host.getParent()).getWidth() - host.getPaddingLeft()
-                        - host.getPaddingRight()) / density());
+                int maxWidth = (int)Math.floor((html != null ? html.safeWidth() :
+                        ((View)host.getParent()).getWidth() - host.getPaddingLeft() - host.getPaddingRight()) / density());
                 require(maxWidth > 0, "not_ready", "Wait for game layout");
                 int w = width > 0 ? width : maxWidth;
                 require(w <= maxWidth, "bad_args", "Banner wider than safe area");
@@ -199,6 +206,10 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         host = new FrameLayout(activity);
         host.setVisibility(View.INVISIBLE);
         host.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+        if (htmlId != null) {
+            html = new WortiseHtml(root, host, this::invalidateHtml);
+            return;
+        }
         int edge = position.startsWith("top") ? Gravity.TOP :
                 position.startsWith("bottom") ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL;
         root.addView(host, new FrameLayout.LayoutParams(-1, -2, edge));
@@ -216,6 +227,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                     && lastFrame.height() == content.getHeight() && lastInset == inset) return;
             lastFrame.set(x, y, x + content.getWidth(), y + content.getHeight());
             lastInset = inset;
+            if (visible) invalidateOverlappingHtml();
             event("layout");
         };
         content.addOnLayoutChangeListener(listener);
@@ -253,6 +265,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     }
 
     boolean show(Activity a, boolean tryOnly) {
+        require(htmlId == null, "unsupported", "Use the HTML binding's setVisible");
         require(!tryOnly || (format.equals("appOpen") && !managed), "unsupported", "Manual App Open only");
         if (!available()) {
             if (tryOnly) {
@@ -278,20 +291,9 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         } else {
             if (visible) return true;
             for (WortiseSlot s : slots.values())
-                require(!s.visible || edge() != s.edge(), "busy", "Hide the existing overlay at this edge");
-            if (loader != null && card == null) {
-                NativeAdViewBinder binder = new NativeAdViewBinder.Builder(R.layout.wortise_native_card)
-                        .setHeadlineTextViewId(R.id.wortise_headline).setCallToActionButtonId(R.id.wortise_action)
-                        .setBodyTextViewId(R.id.wortise_body).setAdvertiserTextViewId(R.id.wortise_advertiser)
-                        .setAdChoicesContentViewId(R.id.wortise_choices).setOptionsContentViewId(R.id.wortise_options)
-                        .setIconImageViewId(R.id.wortise_icon).setMediaContentViewId(R.id.wortise_media).build();
-                card = new NativeAdView(a, binder);
-                attach(a, card);
-                if (!loader.renderAd(card, nativeAd)) {
-                    fail("show", "RENDER_ERROR", "Could not render native ad");
-                    throw new Failure("render_error", "Could not render native ad");
-                }
-            }
+                require(!s.visible || s.htmlId != null || edge() != s.edge(), "busy", "Hide the existing overlay at this edge");
+            ensureCard(a);
+            invalidateOverlappingHtml();
             visible = true;
             host.setVisibility(View.VISIBLE);
             lifecycle();
@@ -301,6 +303,68 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     }
 
     private int edge() { return position.startsWith("top") ? 0 : position.startsWith("bottom") ? 1 : 2; }
+
+    private void invalidateOverlappingHtml() {
+        for (WortiseSlot s : slots.values()) {
+            if (s.visible && s.html != null && (lastFrame.isEmpty() || Rect.intersects(s.html.frame, lastFrame)))
+                s.invalidateHtml();
+        }
+    }
+
+    private void ensureCard(Activity a) {
+        if (loader == null || card != null) return;
+        NativeAdViewBinder binder = new NativeAdViewBinder.Builder(R.layout.wortise_native_card)
+                .setHeadlineTextViewId(R.id.wortise_headline).setCallToActionButtonId(R.id.wortise_action)
+                .setBodyTextViewId(R.id.wortise_body).setAdvertiserTextViewId(R.id.wortise_advertiser)
+                .setAdChoicesContentViewId(R.id.wortise_choices).setOptionsContentViewId(R.id.wortise_options)
+                .setIconImageViewId(R.id.wortise_icon).setMediaContentViewId(R.id.wortise_media).build();
+        card = new NativeAdView(a, binder);
+        attach(a, card);
+        if (!loader.renderAd(card, nativeAd)) {
+            fail("show", "RENDER_ERROR", "Could not render native ad");
+            throw new Failure("render_error", "Could not render native ad");
+        }
+    }
+
+    void invalidateHtml() {
+        if (htmlId == null || !live()) return;
+        placement = "invalidated";
+        if (visible) hide();
+        else event("layout");
+    }
+
+    Map<String,Object> place(Activity a, JSONObject q) {
+        require(htmlId != null && htmlId.equals(string(q, "htmlId", null)), "unknown_slot", "Binding has ended");
+        if (!flag(q, "visible", false)) {
+            placement = "hidden";
+            hide();
+            return map("showing", false, "placement", placement);
+        }
+        try {
+            require(available(), "not_loaded", "Wait for loaded before placement");
+            ensureCard(a);
+            placement = html.move(q, banner, px(136));
+            if (placement.equals("visible")) {
+                for (WortiseSlot other : slots.values()) {
+                    if (other == this || !other.visible) continue;
+                    Rect r = other.html != null ? other.html.frame : other.lastFrame;
+                    if (r.isEmpty() || Rect.intersects(r, html.frame)) { placement = "overlap"; break; }
+                }
+            }
+            if (!placement.equals("visible")) hide();
+            else if (!visible) {
+                visible = true;
+                host.setVisibility(View.VISIBLE);
+                lifecycle();
+                event("shown");
+            }
+            return map("showing", visible, "placement", placement, "widthPx", html.frame.width(),
+                    "heightPx", html.frame.height());
+        } catch (RuntimeException e) {
+            hide();
+            throw e;
+        }
+    }
 
     void setRefresh(int seconds) {
         require(banner != null, "unsupported", "Banner only");
@@ -342,6 +406,11 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         Map<String,Object> out = map("slot", id, "format", format, "loaded", available(), "destroyed", destroyed(),
                 "loading", loading || (banner != null && banner.isLoading()), "showing", visible || shown || isShowing(),
                 "cooldownRemainingMs", cooldown(), "inCooldown", cooldown() > 0, "managed", managed, "autoReload", autoReload);
+        if (htmlId != null) {
+            out.put("htmlId", htmlId);
+            out.put("placement", placement);
+            out.put("position", "html");
+        }
         if (host != null) {
             View view = banner != null ? banner : card;
             int w = view.getWidth(), h = view.getHeight();
@@ -353,7 +422,11 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                 out.put("refreshSeconds", banner.isAutoRefreshEnabled() ? banner.getAutoRefreshTime() / 1000.0 : 0);
                 out.put("paused", banner.isPaused());
             }
-            out.put("position", position);
+            if (html == null) out.put("position", position);
+            else if (!html.frame.isEmpty()) {
+                out.put("xPx", html.frame.left); out.put("yPx", html.frame.top);
+                w = html.frame.width(); h = html.frame.height();
+            }
             out.put("widthPx", w); out.put("heightPx", h);
             out.put("width", w / density()); out.put("height", h / density());
             out.put("insetPx", insetPx());
@@ -366,6 +439,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         slots.remove(id);
         main.removeCallbacks(loadTimeout);
         endPresentation();
+        if (html != null) html.detach();
         if (host != null && host.getParent() instanceof ViewGroup)
             ((ViewGroup)host.getParent()).removeView(host);
         if (banner != null) banner.destroy();
@@ -373,7 +447,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         if (loader != null) loader.destroy();
         if (manager != null) manager.destroy();
         if (fullscreen != null) fullscreen.destroy();
-        emit("destroyed", map("slot", id, "format", format));
+        emit("destroyed", map("slot", id, "format", format, "htmlId", htmlId));
     }
 
     private void endPresentation() {
@@ -395,6 +469,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
             loaded = true;
             if (autoReload) closed = false;
             if (banner != null) {
+                if (html != null && visible && ((banner.getAdWidthPx() > 0 && banner.getAdWidthPx() != html.frame.width())
+                        || (banner.getAdHeightPx() > 0 && banner.getAdHeightPx() != html.frame.height()))) invalidateHtml();
                 ViewGroup.LayoutParams layout = banner.getLayoutParams();
                 if (banner.getAdWidthPx() > 0) layout.width = banner.getAdWidthPx();
                 if (banner.getAdHeightPx() > 0) layout.height = banner.getAdHeightPx();
@@ -408,6 +484,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     private void didShow() {
         dispatch(() -> {
             if (shown || (closed && !autoReload)) return;
+            for (WortiseSlot slot : slots.values()) slot.invalidateHtml();
             main.removeCallbacks(showTimeout);
             presenting = this;
             requested = false; shown = true; loaded = false; closed = false;

@@ -17,7 +17,8 @@ OPERATIONS = {
     "assets", "show", "tryToShow", "hide", "pause", "resume", "isLoaded", "isDestroyed",
     "setRefresh", "destroy", "destroyAll",
 }
-LOCAL = {"available", "on", "off"}
+LOCAL = {"available", "on", "off", "bindHtml"}
+INTERNAL = {"place"}
 # Android suffix, Swift method, Lua event
 EVENTS = [
     ("Loaded", "didLoad", "loaded"),
@@ -60,11 +61,14 @@ def check_sources():
     compare("Android listener", {row[1] for row in rows()}, set(re.findall(r"@Override public void (on\w+)\(", java)))
     compare("Swift delegate", {row[2] for row in rows()}, set(re.findall(r"func (did\w+\(\w+Ad)[: ]", swift)))
     lua = (ROOT / "lua/wortise.lua").read_text()
+    html = (ROOT / "lua/wortise_html.lua").read_text()
     compare("Lua API", OPERATIONS | LOCAL, set(re.findall(r"^function W\.(\w+)\(", lua, re.M)))
     compare("Lua commands", OPERATIONS, set(re.findall(r'invoke\("(\w+)"', lua)))
+    compare("HTML commands", INTERNAL | {"destroy"}, set(re.findall(r'invoke\("(\w+)"', html)))
+    expect("HTML binding", html, ["getBoundingClientRect()", "Engine.viewRect", "Engine.onDraw:remove"])
     for plat, ext in (("android", "java"), ("ios", "swift")):
         bridge = (PLUGIN / plat / ("Wortise." + ext)).read_text()
-        expect(plat, bridge, ['"' + op + '"' for op in OPERATIONS])
+        expect(plat, bridge, ['"' + op + '"' for op in OPERATIONS | INTERNAL])
         expect(plat, bridge, ['"consent"', '"consentChanged"', '"initialized"'])
         if plat == "android":
             expect(plat, bridge, ["ConsentManager.addListener(", "ConsentManager.requestIfRequired(",
@@ -122,7 +126,7 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
     return text + """
 ## Operaciones y límites
 
-Se comprueban las 27 funciones públicas de Lua, las 24 operaciones de puente y las firmas
+Se comprueban las 28 funciones públicas de Lua, las 25 operaciones de puente y las firmas
 de inicio y consentimiento. Algunas operaciones son específicas de una plataforma. El resto
 de la API Lua administra la disponibilidad del plugin y las suscripciones.
 
@@ -140,6 +144,7 @@ de la API Lua administra la disponibilidad del plugin y las suscripciones.
 | Intersticial y recompensa | InterstitialAd, RewardedAd | WAInterstitialAd, WARewardedAd | load, show, completed, rewarded |
 | Banner | BannerAd, AdSize | WABannerAd, WAAdSize | load, show, hide, setRefresh, layout, hidden, pause/resume solo en Android |
 | Native | NativeAdLoader, NativeAdView | WANativeAdLoader, WANativeAdView | load, assets, show, hide, layout, hidden |
+| Anclaje HTML | WortiseHtml, FrameLayout | WOverlay, UIView | bindHtml, setVisible, sync, destroy. El puente usa place internamente. |
 | Solicitudes | RequestParameters | WARequestParameters | agent, collapsible |
 | Consulta y liberación | isAvailable, cooldownRemainingMs, destroy | isAvailable, cooldownRemaining, destroy | isLoaded, state, isDestroyed, destroy, destroyAll, destroyed |
 | Fallos | AdError y validaciones | WAAdError y validaciones | failed, error, callback de cada comando |
@@ -169,5 +174,5 @@ if __name__ == "__main__":
         OUT.write_text(render())
     if OUT.read_text() != render():
         raise SystemExit("Stale coverage matrix. Run tools/coverage.py --write")
-    print(f"PASS {len(list(rows()))} ad callbacks per platform, {len(OPERATIONS)} commands, "
+    print(f"PASS {len(list(rows()))} ad callbacks per platform, {len(OPERATIONS | INTERNAL)} commands, "
           f"{len(OPERATIONS | LOCAL)} Lua functions")

@@ -96,7 +96,10 @@ public final class Wortise {
             }
             @Override public void onPause() {
                 foreground = false;
-                for (WortiseSlot s : slots.values()) s.lifecycle();
+                for (WortiseSlot s : slots.values()) {
+                    s.invalidateHtml();
+                    s.lifecycle();
+                }
             }
             @Override public void onDestroy() {
                 foreground = false;
@@ -177,7 +180,7 @@ public final class Wortise {
         if (op.equals("isLoaded")) { call.resolve(s != null && s.available()); return; }
         if (op.equals("isDestroyed")) { call.resolve(s == null || s.destroyed()); return; }
         if (op.equals("destroy")) {
-            if (s != null) {
+            if (s != null && (!q.has("htmlId") || string(q, "htmlId", null).equals(s.htmlId))) {
                 require(s != presenting, "busy", "Dismiss fullscreen ad first");
                 s.destroy();
             }
@@ -187,12 +190,24 @@ public final class Wortise {
         switch (op) {
             case "state": call.resolve(s.state()); return;
             case "assets": call.resolve(s.assets()); return;
+            case "place":
+                require(string(q, "htmlId", null).equals(s.htmlId), "unknown_slot", "Binding has ended");
+                if (flag(q, "visible", false)) {
+                    if (!foreground || presenting != null || prompt != null) {
+                        s.invalidateHtml();
+                        throw new Failure("busy", "Presentation unavailable");
+                    }
+                    gate();
+                }
+                call.resolve(s.place(a, q)); return;
             case "show":
             case "tryToShow":
                 gate();
                 require(foreground && presenting == null, "busy", "Presentation unavailable");
                 call.resolve(s.show(a, op.equals("tryToShow"))); return;
-            case "hide": s.hide(); break;
+            case "hide":
+                require(s.htmlId == null, "unsupported", "Use the HTML binding's setVisible");
+                s.hide(); break;
             case "setRefresh": s.setRefresh(number(q, "refreshSeconds", -1, 0, 120)); break;
             case "pause":
             case "resume": s.setPaused(op.equals("pause")); break;
@@ -351,6 +366,7 @@ public final class Wortise {
         cooldowns.values().removeIf(until -> until <= now);
         WortiseSlot next = new WortiseSlot(q, test);
         WortiseSlot old = slots.get(next.id);
+        require(old == null || next.htmlId == null, "busy", "Release the previous slot before binding");
         require(old == null || presenting != old, "busy", "Slot is showing");
         require(next.cooldown() == 0, "cooldown", "Wait before retrying this unit");
         if (old != null && old.same(next) && !old.consumed() && !old.destroyed()) {

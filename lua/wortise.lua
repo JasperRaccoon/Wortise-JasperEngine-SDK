@@ -45,11 +45,15 @@
 ---@field widthPx? integer
 ---@field heightPx? integer
 ---@field insetPx? integer
+---@field htmlId? string Identifies a specific HTML binding, including its final destroyed event
+---@field xPx? integer
+---@field yPx? integer
+---@field placement? string
 ---@field reward? {success:boolean, amount:integer, label:string?}
 ---@field revenue? {value:number, currency:string?, precision:string?, source:string?}
 
 ---@class Wortise
-local W = { version = "1.0.0" }
+local W = { version = "1.1.0" }
 local plugin, channel = "Wortise", "event"
 
 W.testUnits = {
@@ -110,6 +114,16 @@ function W.clearUserData(cb) return invoke("clearUserData", {}, cb) end
 ---@param cb? WortiseCallback
 ---@return NativeCall
 function W.load(config, cb) return invoke("load", config, cb) end
+-- An HTML binding owns its slot from load through destruction. Ordinary games
+-- do not need the HTML module or a UIDocument to use any other format.
+---@param document UIDocument
+---@param selector string
+---@param config WortiseHtmlOptions
+---@param cb? WortiseCallback Load acknowledgment. Network results still arrive through W.on.
+---@return WortiseHtmlBinding
+function W.bindHtml(document, selector, config, cb)
+    return require("wortise_html")(W, invoke, document, selector, config, cb)
+end
 function W.destroyAll(cb) return invoke("destroyAll", {}, cb) end
 function W.setRefresh(slot, seconds, cb)
     return invoke("setRefresh", {slot=slot, refreshSeconds=seconds}, cb)

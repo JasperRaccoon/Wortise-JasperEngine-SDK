@@ -30,6 +30,7 @@ local function state(s)
             autoReload=s.autoReload, managed=s.managed, cooldownRemainingMs=0, inCooldown=false,
             refreshSeconds=s.refreshSeconds, autoRefreshEnabled=s.refreshSeconds and s.refreshSeconds > 0,
             width=s.width, widthPx=s.width, height=s.height, heightPx=s.height, insetPx=s.margin,
+            htmlId=s.htmlId, placement=s.placement, xPx=s.x, yPx=s.y,
             paused=s.paused, collapsible=s.collapsible, position=s.position}
 end
 
@@ -50,7 +51,7 @@ end
 local function destroy(s)
     if not s then return end
     slots[s.slot] = nil
-    emit("destroyed", {slot=s.slot, format=s.format})
+    emit("destroyed", {slot=s.slot, format=s.format, htmlId=s.htmlId})
 end
 
 local function clear()
@@ -72,6 +73,8 @@ local function same(a, b)
 end
 
 local function validateLoad(q)
+    if q.htmlId ~= nil and (not text(q.htmlId) or (q.format ~= "native" and q.format ~= "banner")
+        or q.collapsible or q.position ~= nil or q.margin ~= nil) then return "Invalid HTML binding" end
     local unit = "test-" .. (q.format == "appOpen" and "app-open" or q.format)
     if q.adUnitId ~= nil and (not text(q.adUnitId) or
         (q.adUnitId:match("^test%-") and q.adUnitId ~= unit)) then return "Mismatched test unit" end
@@ -96,6 +99,48 @@ local function validateLoad(q)
     end
 end
 
+-- In Play a display pixel stands in for one dp/point. There is no ad network.
+local fixed = {mediumRectangle={300,250}, banner={320,50}, largeBanner={320,100}, leaderboard={728,90}}
+local function place(s, q, fail)
+    if not text(q.htmlId) or s.htmlId ~= q.htmlId then return fail("unknown_slot", "Binding has ended") end
+    local reason = "hidden"
+    if q.visible then
+        if not s.loaded then return fail("not_loaded", "Wait for loaded before placement") end
+        for _, name in ipairs({"screenWidthPx","screenHeightPx","xPx","yPx","widthPx","heightPx"}) do
+            local n = q[name]
+            if type(n) ~= "number" or n % 1 ~= 0 or n < 0 or n > 65535 then return fail("bad_args", name) end
+        end
+        if q.widthPx == 0 or q.screenHeightPx == 0 or q.xPx + q.widthPx > q.screenWidthPx
+            or q.yPx + q.heightPx > q.screenHeightPx then return fail("bad_args", "Box outside surface") end
+        if s.options.mockOutcome == "showFailed" then
+            failed(s, "show", "RENDER_ERROR")
+            return nil, "Editor simulation", "render_error"
+        end
+        if s.format == "native" then s.width = q.widthPx end
+        s.x = q.xPx + math.floor((q.widthPx - s.width) / 2)
+        s.y = q.yPx + math.floor((q.heightPx - s.height) / 2)
+        if q.widthPx < s.width or q.heightPx < s.height or (s.format == "native" and s.width < 136) then
+            reason = "too_small"
+        else
+            reason = "visible"
+            for _, other in pairs(slots) do
+                if other ~= s and other.showing and other.htmlId and other.x < s.x + s.width
+                    and s.x < other.x + other.width and other.y < s.y + s.height and s.y < other.y + other.height then
+                    reason = "overlap"
+                end
+            end
+        end
+    end
+    s.placement = reason
+    local visible = reason == "visible"
+    if visible ~= s.showing then
+        s.showing = visible
+        emit(visible and "shown" or "hidden", state(s))
+        if visible and not s.impressed then s.impressed = true; emit("impression", state(s)) end
+    end
+    return state(s)
+end
+
 function M.invoke(q)
     local op, id = q.op, q.slot
     local function fail(code, message)
@@ -103,7 +148,7 @@ function M.invoke(q)
         return nil, message, code
     end
     if q.invalid then return fail("bad_args", "Expected options") end
-    for _, name in ipairs({"test", "childDirected", "force", "edit", "managed", "autoReload", "collapsible"}) do
+    for _, name in ipairs({"test", "childDirected", "force", "edit", "managed", "autoReload", "collapsible", "visible"}) do
         if q[name] ~= nil and type(q[name]) ~= "boolean" then return fail("bad_args", "Expected boolean " .. name) end
     end
     if op == "status" then return status() end
@@ -139,7 +184,10 @@ function M.invoke(q)
     if (op == "destroy" or op == "isLoaded" or op == "isDestroyed") and not text(id) then
         return fail("bad_args", "Expected slot")
     end
-    if op == "destroy" then destroy(slots[id]); return true end
+    if op == "destroy" then
+        if not q.htmlId or (slots[id] and slots[id].htmlId == q.htmlId) then destroy(slots[id]) end
+        return true
+    end
     if op == "isLoaded" then return slots[id] ~= nil and slots[id].loaded end
     if op == "isDestroyed" then return slots[id] == nil end
     if not ready then return fail("not_initialized", "Initialize first") end
@@ -170,6 +218,7 @@ function M.invoke(q)
         if not formats[q.format] then return fail("bad_args", "Unknown format") end
         local invalid = validateLoad(q)
         if invalid then return fail("bad_args", invalid) end
+        if s and q.htmlId then return fail("busy", "Release the previous slot before binding") end
         if s and s.loaded and same(s.options, q) then
             return fail("busy", "Slot already loaded")
         end
@@ -188,6 +237,14 @@ function M.invoke(q)
              height=q.format == "banner" and (q.height or 50) or (q.format == "native" and 280 or nil),
              position=q.position or "bottom", managed=q.managed or false,
              autoReload=q.autoReload == true or (q.managed == true and q.autoReload ~= false)}
+        if q.htmlId then
+            s.htmlId, s.position, s.placement = q.htmlId, "html", "hidden"
+            local size = fixed[q.size]
+            if q.format == "banner" then
+                if size then s.width, s.height = size[1], size[2]
+                else s.height = tonumber((q.size or ""):match("^height(%d+)$")) or s.height end
+            end
+        end
         slots[id] = s
         if q.mockOutcome == "noFill" then failed(s, "load", "NO_FILL"); return state(s) end
         emit("loaded", state(s))
@@ -195,6 +252,10 @@ function M.invoke(q)
     end
     if not s then return fail("unknown_slot", "Load this slot first") end
     local view = s.format == "native" or s.format == "banner"
+    if op == "place" then return place(s, q, fail) end
+    if s.htmlId and (op == "show" or op == "hide") then
+        return fail("unsupported", "Use the HTML binding's setVisible")
+    end
     if op == "state" then return state(s) end
     if op == "setRefresh" and s.format == "banner" then
         if not validRefresh(q.refreshSeconds) then return fail("bad_args", "Invalid refresh interval") end
@@ -216,7 +277,7 @@ function M.invoke(q)
         if s.options.mockOutcome == "showFailed" then failed(s, "show", "RENDER_ERROR"); return true end
         if view then
             for _, current in pairs(slots) do
-                if current.showing and edge(current.position) == edge(s.position) then
+                if current.showing and not current.htmlId and edge(current.position) == edge(s.position) then
                     return fail("busy", "Hide the existing overlay at this edge")
                 end
             end

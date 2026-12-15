@@ -6,6 +6,14 @@ El proyecto parte de un repositorio vacío y usa el contrato de `docs/mcp/guide/
 
 Los SDK verifican disponibilidad, presentan vistas y destruyen objetos en el hilo de interfaz. Los listeners escriben en la cola de eventos de JasperEngine. El juego administra la experiencia de usuario, límites de frecuencia, pantalla de carga, decisiones de audiencia y persistencia de premios. La configuración de red y credenciales pertenece al juego.
 
+## Anclaje a HTML
+
+JasperEngine dibuja los documentos de pantalla y expone su geometría a Lua. El plugin toma el tamaño de documento de `scene:getCanvasScaler().canvasSize` redondeado, igual que `UIDocumentSystem::getLayoutSize` en la nightly de referencia. Para cada eje aplica `origenViewport + posiciónCSS × tamañoViewport / tamañoDocumento`. Redondea la extensión por separado para que una tarjeta de ancho fraccionario conserve su medida durante la traslación. El dispositivo comprueba que la orden corresponde a la pantalla actual antes de colocar la vista.
+
+Cada vínculo tiene un `htmlId` que viaja con la carga, la operación interna `place`, el estado y la liberación. La identidad impide que una orden pendiente manipule un slot ya reutilizado. Solo se espera una respuesta de movimiento a la vez. La ocultación puede enviarse mientras hay una anterior pendiente y descarta su respuesta. La posición cambia por traslación de la vista, que conserva su interacción nativa. El plugin no envía al proveedor el selector, el contenido de la página ni el predicado de visibilidad.
+
+El primer paso de `autoSize` mide con altura disponible cero, sin hacer visible la vista. Android mide el contenido del FrameLayout y UIKit obtiene la altura de Auto Layout. Lua reserva las dimensiones en CSS y solo permite presentar si cabe la vista completa. Los callbacks del proveedor mantienen su significado. El movimiento no genera por sí mismo eventos de impresión ni de ingreso. Véanse la [guía](HTML.md) y las [pruebas](TESTS.md#pruebas-del-anclaje-html).
+
 ## Qué se revisó en Unity
 
 Se consultaron la [integración de Unity](https://docs.wortise.com/unity-sdk/sdk-integration/), sus [prácticas recomendadas](https://docs.wortise.com/unity-sdk/best-practices/) y el paquete oficial 1.8.1. El mapeo se contrastó con las firmas de los SDK nativos y con el historial de `Assets/Plugins/Wortise` en Minigames mediante `gh`. Las referencias cortas de abajo son commits de ese historial. El plugin no distribuye código, recursos, valores de producción o frameworks de aquel juego.
