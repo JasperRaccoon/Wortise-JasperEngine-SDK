@@ -68,7 +68,7 @@ El [ejemplo de integración](examples/Ads.lua) incluye los cinco formatos, ATT o
 
 ## Colocar un anuncio en HTML
 
-Desde la versión 1.1.0, reserva un hueco en un documento de pantalla con `<div id="anuncio"></div>`. En el script del mismo GameObject, después del consentimiento, usa
+Reserva un hueco en un documento de pantalla con `<div id="anuncio"></div>`. Usa la versión 1.1.1 o posterior en Android para que los bordes acompañen al anuncio al desplazar la lista. En el script del mismo GameObject, después del consentimiento, usa
 
 ```lua
 local W = require("wortise")

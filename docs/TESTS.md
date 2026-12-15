@@ -20,9 +20,17 @@ Se distingue `completed` de `rewarded`, se prueba una finalización tardía y du
 
 - [Lua](../tests/lua/html.lua) simula una pantalla con bandas, otro Canvas Scaler, recorte, escala no uniforme y un contenedor desplazable. Prueba cambio de tamaño, desplazamiento fraccionario, refresco, ocultación con una respuesta en vuelo, obstrucción por otro anuncio, renovación del consentimiento, `NO_FILL`, error de render, reutilización de slot y desaparición del documento. Comprueba que 60 fotogramas estáticos no generan órdenes adicionales.
 - [Play](../tests/engine.py) instala los dos módulos Lua, crea el documento desde [HtmlAds.html](../examples/HtmlAds.html) y adjunta [HtmlAds.lua](../examples/HtmlAds.lua). Ejecuta el ejemplo con MREC y Native. Verifica movimiento, recorte parcial, diálogos, menús de otra capa, visibilidad, reemplazo del elemento, restauración del tamaño y retirada del listener.
+- [Robolectric, Android API 34](../tests/android/app/src/test/java/io/jasper/wortise/HtmlScrollTest.java) reproduce una superficie de 1326 × 612 píxeles en la JVM. Dibuja contenido local, comprueba los cuatro bordes y las coordenadas del layout, desplaza la vista 37 píxeles en ambos ejes y fuerza una pasada del padre entre la medición oculta y la colocación. La prueba usa un BannerAd sin solicitar anuncios y una vista sintética para el caso Native. Las pruebas con la GPU y las creatividades del proveedor se hacen por separado.
 - Los runners de [Android](../tests/android/app/src/main/java/io/jasper/wortise/BridgeTests.java) y [iOS](../tests/ios/BridgeTests.swift) pasan al plugin cajas de pantalla sintéticas. Verifican las vistas nativas de ambos formatos, 30 movimientos sin otro `shown`, un hueco un píxel menor, geometría previa a una rotación, zona segura, solapamiento, identificadores ya retirados y liberación. La tarjeta de prueba solo tiene texto. Su altura se contrasta con la de la vista real que creó Wortise.
 
 Los comandos de los apartados siguientes incluyen estas pruebas. Para validar una campaña concreta, completa además la lista manual con sus unidades de prueba.
+
+## Corrección de Android en 1.1.1 del 15 de diciembre de 2026 UTC
+
+- En 1.1.0, desplazar el hueco 37 píxeles podía dejar una franja sin dibujar en la parte superior del banner o en la inferior de Native al volver. El estado del slot y las medidas seguían siendo correctos. La nueva prueba detectó las coordenadas de layout desactualizadas de 1.1.0 y una pérdida de ancho durante la medición en una revisión intermedia.
+- En 1.1.1 pasaron las pruebas de la JVM y compilaron los APK de prueba Debug y Release, tanto general como Families. Se verificaron también Lua, el instalador y la matriz de callbacks.
+- Una integración externa probó el archivo Android corregido con unidades de prueba de Wortise en un emulador Android API 34 x86_64 con GPU del host. Se contrastaron doce capturas. El banner mantuvo 455 × 379 píxeles y la tarjeta Native 601 × 409. Ambos subieron de la fila 57 a la 20, se ocultaron al quedar parcialmente fuera, volvieron completos a la fila 57 y se ocultaron con el control manual. La integración registró `impression` y `revenue` de prueba en ambos formatos. El validador de Google aceptó Native.
+- En la misma integración, iOS 26.2 ya había mostrado el MREC de 900 × 750 y la tarjeta de 1148 × 845 con desplazamiento y ocultación. Esta revisión conserva el código de iOS. Los resultados corresponden a unidades de prueba y no miden la disponibilidad de anuncios de producción.
 
 ## Verificación de la versión 1.1.0 del 15 de diciembre de 2026 UTC
 
@@ -70,11 +78,18 @@ El primer archivo es `android-core-1.8.0.aar` o `android-core-1.8.1.aar` para Fa
 
 ## Android en Linux
 
-Los tests requieren un emulador aislado x86_64 ya arrancado, JDK 21, Gradle 9.6.0, Android SDK 36, platform-tools, build-tools y NDK 28.2.13676358. Usa la carpeta `engine` del tag nightly-20261213 que contenga `platform/android/java-bridge`. Los comandos se dirigen solo al emulador elegido. Usan la aplicación de prueba `io.jasper.wortise.tests` y la reemplazan al repetir.
+Usa JDK 21, Gradle 9.6.0, Android SDK 36, platform-tools, build-tools y NDK 28.2.13676358. Usa la carpeta `engine` del tag nightly-20261213 que contenga `platform/android/java-bridge`. La prueba de desplazamiento funciona sin dispositivo. La primera ejecución descarga las dependencias de Robolectric, exclusivas del proyecto de pruebas.
 
 ```sh
 export JASPER_ENGINE=/ruta/a/JasperEngine/engine
 export ANDROID_HOME=/ruta/al/Android/Sdk
+(cd tests/android && gradle :app:testDebugUnitTest)
+(cd tests/android && gradle :app:testDebugUnitTest -Pfamilies)
+```
+
+Para ejecutar además el puente y los listeners, usa un emulador aislado x86_64 ya arrancado. Estos comandos reemplazan la aplicación de prueba `io.jasper.wortise.tests` del emulador elegido.
+
+```sh
 export ANDROID_SERIAL=emulator-5712
 # Si usas un servidor adb aislado, define ANDROID_ADB_SERVER_PORT.
 bash tests/android/run.sh
@@ -145,3 +160,4 @@ Para verificar demanda hace falta una app key configurada en Wortise. Inyéctala
 7. Verifica cambios de escena y destrucción. Los slots retirados no deben volver a emitir recompensas. No exijas ingresos positivos en modo test.
 8. En el [ejemplo HTML](HTML.md), prueba una unidad de banner MREC y una de Native por separado. Desplaza desde un margen, gira el móvil y abre un diálogo. Comprueba que el contenido aparece entero, desaparece al recortarse y no tapa controles. Revisa la identificación publicitaria y los controles de privacidad de la tarjeta con medios. Distingue `shown` de `impression`. No pulses anuncios.
 9. Con el mismo banner ya cargado, compara el regreso al menú tras ocultarlo con y sin un vídeo recompensado entre medias. Al volver, comprueba por separado la imagen en pantalla y los [estados de la vista](API.md#visibilidad-e-impresiones-de-banners-y-native). Si aparece un hueco vacío, anota tiempos relativos, medidas, `loading`, `paused` en Android y los eventos de carga, visibilidad e impresión. Omite identificadores y datos de usuario. Verifica que el juego continúa sin forzar otra carga ni conceder otra recompensa.
+10. Para detectar franjas recortadas en una lista, comprueba los bordes superior e inferior del propio anuncio antes y después de un desplazamiento corto. Comprueba también el regreso al origen tras sacar el hueco de la pantalla. Repite con MREC y Native. Las medidas de `W.state` por sí solas no detectan una franja vacía.

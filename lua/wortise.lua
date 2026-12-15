@@ -53,7 +53,7 @@
 ---@field revenue? {value:number, currency:string?, precision:string?, source:string?}
 
 ---@class Wortise
-local W = { version = "1.1.0" }
+local W = { version = "1.1.1" }
 local plugin, channel = "Wortise", "event"
 
 W.testUnits = {

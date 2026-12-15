@@ -33,7 +33,7 @@ function Native.emitMock(name, channel, payload)
 end
 
 local W = require("wortise")
-assert(W.available() and W.version == "1.1.0")
+assert(W.available() and W.version == "1.1.1")
 local rows = {}
 local listener = W.on(function(e)
     assert(not e.appKey and not e.adUnitId and e.type)

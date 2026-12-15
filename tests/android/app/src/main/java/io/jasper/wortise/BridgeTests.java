@@ -251,6 +251,8 @@ public final class BridgeTests extends Activity {
                 && host.getWidth() == w && host.getHeight() == h, "exact HTML bounds");
         for (int i = 1; i <= 30; i++) ad.place(this, box.put("yPx", y - i));
         check(count("shown") == shown + 1 && host.getY() == y - 30 && ad.available(), "scroll without reloading");
+        check(host.getLeft() == x && host.getTop() == y - 30 && host.getMatrix().isIdentity(),
+                "banner layout follows scroll, not just its drawing transform");
         check(ad.state().get("yPx").equals(y-30) && ad.state().get("position").equals("html"), "HTML state");
         check(ad.place(this, box.put("widthPx", w - 1)).get("placement").equals("too_small")
                 && host.getVisibility() == View.INVISIBLE, "never shrink creative");
@@ -272,11 +274,16 @@ public final class BridgeTests extends Activity {
         card.onNativeLoaded(new NativeAd(builder));
         JSONObject area = new JSONObject(Wortise.map("visible", true, "htmlId", "b", "xPx", x, "yPx", sh/4,
                 "widthPx", w, "heightPx", sh/2, "screenWidthPx", sw, "screenHeightPx", sh));
-        check(card.place(this, area).get("placement").equals("overlap"), "avoid overlay overlap");
+        check(card.place(this, area.put("heightPx", 0)).get("placement").equals("too_small"),
+                "zero-height probe stays hidden");
+        View cardHost = root.getChildAt(initial+1);
+        check(cardHost.getVisibility() == View.INVISIBLE && cardHost.getLayoutParams().width == w,
+                "hidden Native keeps the document width");
+        check(card.place(this, area.put("heightPx", sh/2)).get("placement").equals("overlap"), "avoid overlay overlap");
         ad.place(this, box.put("htmlId", "a"));
         check(card.place(this, area).get("showing").equals(true), "HTML Native rendered");
         int height = (int)card.state().get("heightPx");
-        View cardView = ((android.view.ViewGroup)root.getChildAt(initial+1)).getChildAt(0);
+        View cardView = ((android.view.ViewGroup)cardHost).getChildAt(0);
         // The text-only fixture has no media. The SDK may remove the media container.
         check(height > 0 && height == cardView.getHeight() && cardView.getWidth() == w
                 && card.state().get("widthPx").equals(w), "intrinsic native size " + height
@@ -284,6 +291,7 @@ public final class BridgeTests extends Activity {
         check(card.place(this, area.put("heightPx", height-1)).get("placement").equals("too_small"), "short card");
         java.util.Map<String,Object> exact = card.place(this, area.put("heightPx", height));
         check(exact.get("showing").equals(true), "exact card " + exact.get("placement"));
+        check(cardHost.getTop() == sh/4 && cardHost.getMatrix().isIdentity(), "native layout follows document");
         check(card.place(this, area.put("widthPx", w-12).put("heightPx", sh/2)).get("showing").equals(true)
                 && card.state().get("widthPx").equals(w-12), "resize without re-render");
         card.destroy();

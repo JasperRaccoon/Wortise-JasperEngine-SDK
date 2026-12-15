@@ -1,6 +1,8 @@
 # Anuncios dentro de un documento HTML
 
-Disponible en **Wortise para JasperEngine 1.1.0** para Android e iOS. El juego reserva un elemento vacío en un documento HTML de pantalla. Lua sigue su posición y la vista de Wortise se centra sobre él. El SDK de cada plataforma conserva los medios, los controles de privacidad, los toques, las impresiones y los clics.
+Disponible desde **Wortise para JasperEngine 1.1.0** para Android e iOS. El juego reserva un elemento vacío en un documento HTML de pantalla. Lua sigue su posición y la vista de Wortise se centra sobre él. El SDK de cada plataforma conserva los medios, los controles de privacidad, los toques, las impresiones y los clics.
+
+**En Android usa 1.1.1 o posterior.** Esta revisión corrige el recorte de los bordes de banners y tarjetas durante el desplazamiento. Si usas 1.1.0, [actualiza el plugin](INTEGRATION.md#copiar-el-plugin), exporta y vuelve a compilar el juego. La API Lua sigue igual.
 
 ## Primera integración
 
