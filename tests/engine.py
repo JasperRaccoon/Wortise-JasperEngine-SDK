@@ -208,6 +208,7 @@ try:
     xcode = output / "workspaces/xcode"
     assert (gradle / "np-Wortise/build.gradle").is_file()
     assert (output / "project/plugins/native/Wortise/android/WortiseHtml.java").is_file()
+    assert (output / "project/plugins/native/Wortise/android/WortiseAppOpen.java").is_file()
     assert "io.jasper.wortise.Wortise" in next(gradle.rglob("JasperNativeRegistry.java")).read_text()
     deps = (gradle / "nativeplugins/build.gradle").read_text()
     assert "com.wortise:android-sdk" in deps

@@ -1,6 +1,6 @@
 schemaVersion: 1
 name: Wortise
-version: 1.1.1
+version: 1.1.2
 description: Wortise ads and consent for JasperEngine
 values:
   - {name: GOOGLE_APP_ID_ANDROID, required: true, platforms: [android], description: "Google App ID from the Wortise dashboard (Android)"}

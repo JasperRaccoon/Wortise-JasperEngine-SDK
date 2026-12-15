@@ -91,6 +91,7 @@ public final class Wortise {
     public static void onJasperInit(Activity ignored) {
         JasperNative.addLifecycleListener(new JasperLifecycleListener() {
             @Override public void onResume() {
+                WortiseAppOpen.onResume();
                 foreground = true;
                 for (WortiseSlot s : slots.values()) s.lifecycle();
             }
@@ -220,6 +221,10 @@ public final class Wortise {
         require(ready, "not_initialized", "Wait for initialize");
         require(prompt == null, "busy", "A privacy request is open");
         require(consentFinished, "consent_required", "Finish requestConsent first");
+    }
+
+    static boolean canPresent() {
+        return foreground && presenting == null && prompt == null && ready && consentFinished;
     }
 
     private static Map<String,Object> status(Context c) {
@@ -369,9 +374,11 @@ public final class Wortise {
         require(old == null || next.htmlId == null, "busy", "Release the previous slot before binding");
         require(old == null || presenting != old, "busy", "Slot is showing");
         require(next.cooldown() == 0, "cooldown", "Wait before retrying this unit");
-        if (old != null && old.same(next) && !old.consumed() && !old.destroyed()) {
+        next.checkLoadWindow(a);
+        if (old != null && old.same(next) && !old.consumed() && !old.destroyed()
+                && !old.staleOrientation(a)) {
             require(!old.loading && !old.available() && old.banner == null, "busy", "Ad already loading or loaded");
-            old.load();
+            old.load(a);
             call.resolve(old.state()); return;
         }
         for (WortiseSlot existing : slots.values()) {
@@ -382,7 +389,7 @@ public final class Wortise {
         slots.put(next.id, next);
         try {
             next.create(a);
-            next.load();
+            next.load(a);
             call.resolve(next.state());
         } catch (RuntimeException e) { next.destroy(); throw e; }
     }

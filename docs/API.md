@@ -95,7 +95,7 @@ Los nombres de formato son sensibles a mayúsculas. Cada carga recibe `slot`, `f
 | `banner` | test-banner | `position`, `margin`, `size`, `width`, `height`, `collapsible`, `refreshSeconds` |
 | `native` | test-native | `position`, `margin`, tarjeta nativa enlazada al SDK, `assets` |
 
-Una carga duplicada de un slot disponible o en curso devuelve `busy`. Tras consumir un fullscreen, una nueva carga crea otro objeto. Un cambio de unidad u opciones en el mismo slot sustituye al objeto anterior. El puente descarta callbacks de objetos retirados. Evita sustituir una recompensa cuyo resultado siga pendiente. La carga inicial de una vista no la hace visible. Usa `show` al recibir `loaded`.
+Una carga duplicada de un slot disponible o en curso devuelve `busy`, salvo la sustitución por cambio de orientación de App Open en Android. Tras consumir un fullscreen, una nueva carga crea otro objeto. Un cambio de unidad u opciones en el mismo slot sustituye al objeto anterior. El puente descarta callbacks de objetos retirados. Evita sustituir una recompensa cuyo resultado siga pendiente. La carga inicial de una vista no la hace visible. Para banners y Native de posición fija usa `show` al recibir `loaded`.
 
 ### Casos de prueba sin red en el editor
 
@@ -116,6 +116,34 @@ El mock reproduce el orden de eventos con una cola local. No simula la duración
 El modo manual es predeterminado. `W.tryToShow(slot, cb)` solo sirve para App Open manual. Devuelve true si despachó la presentación y false si necesitaba cargar. Si el primer anuncio aún está en carga, no duplica la solicitud. Activa `autoReload=true` para que el SDK prepare otro al cerrar.
 
 El modo `managed=true` usa AppOpenManager o WAAppOpenManager. El SDK presenta automáticamente al volver a primer plano y `autoReload` se activa por defecto. Inícialo después del CMP y, si lo usas, ATT. El gestor puede mostrar un anuncio al regresar de otra pantalla del sistema. Elige el modo manual si tu juego debe filtrar esos regresos. No combines ambos modos ni llames a show en cada reanudación si el gestor ya lo hace.
+
+#### App Open manual al reanudar Android
+
+Desde **1.1.2**, precarga con el juego en primer plano y una ventana ya medida. `W.load` puede devolver `busy` si la ventana aún está cambiando de orientación. El plazo de 500 ms tras reanudar se aplica a la presentación. Puedes cargar durante ese plazo si la geometría ya concuerda.
+
+En un slot manual de Android, `W.state` y los eventos que incluyen su estado añaden estos campos. En iOS, Play y el modo automático se omiten.
+
+- `presentationReady` indica que el anuncio está disponible, la orientación corresponde a la carga y la ventana está enfocada, visible y lista para presentar. El puente vuelve a comprobarlo al ejecutar `W.show` o `W.tryToShow`.
+- `resumeRemainingMs` indica cuántos milisegundos faltan para completar los 500 ms contados desde el último `onResume`. Cero permite comprobar el resto de condiciones. Este plazo es independiente de `cooldownRemainingMs`, que limita nuevas cargas tras un fallo de red.
+- `orientationMismatch` indica que el anuncio disponible se pidió en otra orientación. `loaded` y `W.isLoaded` aún pueden ser verdaderos. Descarta esta oportunidad y usa `W.load` con el mismo slot para preparar un anuncio nuevo cuando el juego esté estable. La sustitución retira la instancia anterior y emite `destroyed`.
+
+Si la ventana aún no está lista, presentar devuelve `busy` y conserva el anuncio. Si la ventana ya es estable pero el anuncio corresponde a otra orientación, devuelve `not_ready`. Ambos rechazos llegan al callback y al evento `error` antes de llamar al proveedor. Ninguno programa un intento futuro. Sin anuncio disponible, `W.show` conserva el error `not_loaded`. En ese caso `W.tryToShow` acepta o mantiene una carga y devuelve false, salvo que haya un impedimento como `busy` o `cooldown`.
+
+El [ejemplo para Android](../examples/AppOpenOnResume.lua) consulta el estado de un slot precargado y envía como máximo una orden de presentación por regreso. Copia el archivo al directorio Lua del juego. Aporta un reloj monotónico en milisegundos independiente de la pausa, un predicado que compruebe la pantalla, la frecuencia y la interacción del usuario, y un callback para el resultado de `show`.
+
+```lua
+local Resume = require("AppOpenOnResume")
+local launch = Resume.new("entrada", nowMs, canShowWhileReturning, onShowResult)
+
+-- Al volver desde segundo plano, si el jugador sigue esperando.
+launch:foreground()
+-- Cada fotograma después de procesar la entrada.
+launch:update()
+-- En el primer toque, al salir del menú, comprar, pausar o destruir la escena.
+launch:cancel()
+```
+
+Los 1,2 s del ejemplo son un límite del juego. Al vencer, el intento caduca aunque siga en curso una consulta. Si el regreso ya terminó o falta inventario, deja que el usuario continúe. Una vez enviada la presentación, cancelar el intento ya no puede cerrar el anuncio. Consulta las [recomendaciones de Google sobre pantallas de espera](https://developers.google.com/admob/android/app-open#best_practices).
 
 ### Banners y tarjetas
 
@@ -204,8 +232,8 @@ Los eventos del anuncio incluyen `slot` y `format`. El orden de `dismissed` resp
 | Código | Acción |
 |---|---|
 | bad_args, families_required, missing_permission, missing_usage_description | Corrige configuración o parámetros. |
-| not_initialized, consent_required, not_ready | Espera el inicio, el CMP o la vista del juego. |
-| busy | Ya hay una petición, anuncio o diálogo activo. Evita una segunda presentación. |
+| not_initialized, consent_required, not_ready | Espera el inicio, el CMP o la vista del juego. Con `orientationMismatch`, vuelve a cargar App Open para la nueva orientación. |
+| busy | Ya hay una petición, anuncio o diálogo activo, o la ventana de App Open aún no está lista. Consulta `W.state` antes de reintentar. |
 | already_initialized | Mantén la configuración de proceso o inicia uno nuevo. |
 | unknown_slot, not_loaded, render_error | Comprueba el slot, espera loaded o retira la vista que no se pudo renderizar. |
 | cooldown | Consulta el plazo en el evento failed o en state del slot anterior. Espera al menos 30 segundos tras un fallo de carga de fullscreen o Native. Cambiar solo el nombre del slot no evita la espera. |

@@ -42,6 +42,9 @@
 ---@field showing? boolean
 ---@field destroyed? boolean
 ---@field cooldownRemainingMs? integer
+---@field presentationReady? boolean Manual App Open on Android. Rechecked at show time
+---@field resumeRemainingMs? integer Remaining time in the Android App Open resume guard
+---@field orientationMismatch? boolean Reload manual App Open for the current Android orientation
 ---@field widthPx? integer
 ---@field heightPx? integer
 ---@field insetPx? integer
@@ -53,7 +56,7 @@
 ---@field revenue? {value:number, currency:string?, precision:string?, source:string?}
 
 ---@class Wortise
-local W = { version = "1.1.1" }
+local W = { version = "1.1.2" }
 local plugin, channel = "Wortise", "event"
 
 W.testUnits = {

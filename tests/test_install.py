@@ -29,6 +29,8 @@ class InstallTests(unittest.TestCase):
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE)
         subprocess.run([*cmd, "--check"], check=True, stdout=subprocess.PIPE)
         self.assertEqual(self.yaml.read_bytes(), before)
+        guard = Path("android/WortiseAppOpen.java")
+        self.assertEqual((self.folder / guard).read_bytes(), (ROOT / install.PLUGIN / guard).read_bytes())
         lua = self.project / "game scripts/wortise.lua"
         self.assertEqual(lua.read_bytes(), (ROOT / "lua/wortise.lua").read_bytes())
         self.assertEqual(lua.with_name("wortise_html.lua").read_bytes(), (ROOT / "lua/wortise_html.lua").read_bytes())

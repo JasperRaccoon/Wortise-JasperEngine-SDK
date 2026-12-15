@@ -190,11 +190,16 @@ public final class BridgeTests extends Activity {
         r.destroy();
 
         WortiseSlot i = slot("interstitial");
+        check(!i.state().containsKey("resumeRemainingMs"), "interstitial has no App Open guard");
         i.onInterstitialShown(null);
         i.onInterstitialFailedToShow(null, AdError.RENDER_ERROR);
         check(balance == 0 && count("failed") == 1, "show failure");
         i.destroy();
         WortiseSlot open = slot("appOpen");
+        check(Boolean.FALSE.equals(open.state().get("presentationReady"))
+                && Boolean.FALSE.equals(open.state().get("orientationMismatch"))
+                && open.state().get("resumeRemainingMs") instanceof Long, "manual App Open state");
+        check(WortiseAppOpen.aligned(this), "manual App Open window geometry");
         open.onAppOpenFailedToLoad(null, AdError.NO_FILL);
         check(open.cooldown() > 0, "cooldown");
         open.destroy();
@@ -214,6 +219,9 @@ public final class BridgeTests extends Activity {
             extra.destroy();
         }
         WortiseSlot manager = slot("appOpen", "managed", true);
+        check(!manager.state().containsKey("presentationReady")
+                && !manager.state().containsKey("resumeRemainingMs")
+                && !manager.state().containsKey("orientationMismatch"), "managed App Open is provider controlled");
         manager.destroy();
         manager = slot("appOpen", "managed", true);
         check(!manager.destroyed(), "manager recreated after consent");

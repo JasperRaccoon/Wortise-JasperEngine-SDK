@@ -4,6 +4,7 @@ Plugin nativo con una API Lua para Android e iOS. Incluye App Open, banner, inte
 
 - [Instalación, perfiles y compilación](docs/INTEGRATION.md)
 - [Banners y tarjetas Native en HTML/CSS](docs/HTML.md)
+- [App Open al volver a un juego en Android](docs/API.md#app-open-manual-al-reanudar-android)
 - [Referencia de Lua y eventos](docs/API.md)
 - [Matriz comprobable de callbacks](docs/COVERAGE.md)
 - [Android Release, Billing y mediación](docs/ANDROID_RELEASE.md)
@@ -65,6 +66,8 @@ En modo de prueba, omitir `adUnitId` elige la [unidad pública del formato](http
 En producción, usa `test=false` de forma explícita e inyecta cada `adUnitId`. El juego debe controlar los límites de frecuencia, la elegibilidad y la persistencia de los premios. Libera el slot con `W.destroy` y la suscripción con `W.off` cuando ya no esperes eventos.
 
 El [ejemplo de integración](examples/Ads.lua) incluye los cinco formatos, ATT opcional, placements dinámicos, cierre de sesión de la escena y manejo de errores.
+
+**Si usas App Open manual en Android**, desde 1.1.2 consulta `W.state(slot)` al volver al juego. Espera a `presentationReady=true` mientras el jugador siga esperando. Una presentación inmediata desde `onResume` puede recibir `busy` durante el giro desde Inicio. El [ejemplo Lua](examples/AppOpenOnResume.lua) limita los reintentos y descarta el intento cuando el jugador interviene. Actualiza el plugin completo y vuelve a exportar Android.
 
 ## Colocar un anuncio en HTML
 

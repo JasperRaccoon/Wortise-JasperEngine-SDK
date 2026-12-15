@@ -44,6 +44,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     boolean loading;
     BannerAd banner;
     private AppOpenManager manager;
+    private final WortiseAppOpen manualOpen;
     private FullscreenAd<?> fullscreen;
     private NativeAdLoader loader;
     private NativeAd nativeAd;
@@ -79,6 +80,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                 "leaderboard", "height50", "height90", "height250", "height280", "custom", "matchView").contains(size),
                 "bad_args", "Invalid banner size");
         managed = flag(q, "managed", false);
+        manualOpen = !managed && format.equals("appOpen") ? new WortiseAppOpen() : null;
         autoReload = flag(q, "autoReload", managed);
         require(format.equals("appOpen") || !(managed || autoReload), "bad_args", "App Open option");
         collapsible = flag(q, "collapsible", false);
@@ -138,7 +140,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                     manager.setAutoReload(autoReload);
                     manager.setListener(this);
                 } else {
-                    AppOpenAd ad = new AppOpenAd(activity.getApplicationContext(), unit);
+                    AppOpenAd ad = new AppOpenAd(activity, unit);
                     ad.setAutoReload(autoReload);
                     ad.setListener(this);
                     fullscreen = ad;
@@ -246,19 +248,30 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
                 safe.right, position.startsWith("top") ? 0 : safe.bottom + px(margin));
     }
 
-    void load() {
+    void checkLoadWindow(Activity a) {
+        if (manualOpen != null) require(foreground && WortiseAppOpen.aligned(a),
+                "busy", "Wait for the game window before loading App Open");
+    }
+
+    boolean staleOrientation(Activity a) {
+        return manualOpen != null && !loading && available() && manualOpen.orientationMismatch(a);
+    }
+
+    void load(Activity a) {
         require(cooldown() == 0, "cooldown", "Wait before retrying this unit");
         RequestParameters params = new RequestParameters();
         if (!agent.isEmpty()) params.setAgent(agent);
         if (collapsible) params.setCollapsible(position.startsWith("top") ? CollapsiblePosition.TOP : CollapsiblePosition.BOTTOM);
-        startLoading();
+        if (manualOpen != null) closed = false;
+        startLoading(a);
         if (manager != null) manager.loadAd(params);
         else if (fullscreen != null) fullscreen.loadAd(params);
         else if (loader != null) loader.loadAd(params);
         else banner.loadAd(params);
     }
 
-    private void startLoading() {
+    private void startLoading(Activity a) {
+        if (manualOpen != null) manualOpen.onLoad(a);
         loading = true;
         main.removeCallbacks(loadTimeout);
         main.postDelayed(loadTimeout, 90000);
@@ -270,14 +283,18 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         if (!available()) {
             if (tryOnly) {
                 if (!loading) {
-                    require(cooldown() == 0, "cooldown", "Wait before retrying");
-                    closed = false;
-                    startLoading();
-                    ((AppOpenAd)fullscreen).tryToShowAd(a);
+                    checkLoadWindow(a);
+                    // This branch acknowledges a load only. A second availability
+                    // check inside tryToShowAd could otherwise present an ad here.
+                    load(a);
                 }
                 return false;
             }
             throw new Failure("not_loaded", "Wait for loaded before show");
+        }
+        if (manualOpen != null) {
+            require(WortiseAppOpen.windowReady(a), "busy", "Wait for App Open window readiness");
+            require(!manualOpen.orientationMismatch(a), "not_ready", "Reload App Open for this orientation");
         }
         if (manager != null || fullscreen != null) {
             requested = true;
@@ -403,9 +420,19 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
     }
 
     Map<String,Object> state() {
-        Map<String,Object> out = map("slot", id, "format", format, "loaded", available(), "destroyed", destroyed(),
+        boolean available = available();
+        Map<String,Object> out = map("slot", id, "format", format, "loaded", available, "destroyed", destroyed(),
                 "loading", loading || (banner != null && banner.isLoading()), "showing", visible || shown || isShowing(),
                 "cooldownRemainingMs", cooldown(), "inCooldown", cooldown() > 0, "managed", managed, "autoReload", autoReload);
+        if (manualOpen != null) {
+            Activity a = JasperNative.getActivity();
+            boolean mismatch = available && manualOpen.orientationMismatch(a);
+            long remaining = WortiseAppOpen.resumeRemainingMs();
+            out.put("resumeRemainingMs", remaining);
+            out.put("orientationMismatch", mismatch);
+            out.put("presentationReady", available && !mismatch && remaining == 0
+                    && canPresent() && WortiseAppOpen.windowReady(a));
+        }
         if (htmlId != null) {
             out.put("htmlId", htmlId);
             out.put("placement", placement);
@@ -497,7 +524,8 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
             if (closed) return;
             closed = true;
             endPresentation();
-            if (autoReload) startLoading();
+            // Wortise starts the next App Open request immediately before this callback.
+            if (autoReload) startLoading(JasperNative.getActivity());
             event("dismissed");
         });
     }

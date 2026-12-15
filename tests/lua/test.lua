@@ -33,7 +33,7 @@ function Native.emitMock(name, channel, payload)
 end
 
 local W = require("wortise")
-assert(W.available() and W.version == "1.1.1")
+assert(W.available() and W.version == "1.1.2")
 local rows = {}
 local listener = W.on(function(e)
     assert(not e.appKey and not e.adUnitId and e.type)
@@ -187,4 +187,5 @@ drain()
 assert(not ads.ready and #errors == 0 and not next(listeners))
 print("PASS example lifecycle")
 
+dofile("tests/lua/app_open.lua")(W)
 dofile("tests/lua/html.lua")(W, run, drain, listeners)
