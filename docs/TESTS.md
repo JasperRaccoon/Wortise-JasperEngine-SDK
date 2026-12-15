@@ -32,6 +32,12 @@ Los comandos de los apartados siguientes incluyen estas pruebas. Para validar un
 - Tras retirar esas modificaciones se comprobaron los archivos empaquetados y se arrancó el juego con el plugin del repositorio. Pasaron `WortiseProbe PASS android` y `WortiseProbe PASS ios`. El juego también se enlazó para iPhone arm64 sin firma.
 - R8 procesó los dos proyectos Android de prueba, uno solo con Wortise y otro con RevenueCat 11.10.0 y Play Billing 9.1.0. El verificador encontró los siete adaptadores en los DEX y cero avisos de clases ausentes. Se mantienen los tres avisos Kotlin de Companion de la dependencia, detallados en [Android Release](ANDROID_RELEASE.md).
 
+### Observación de integración con unidades de prueba
+
+En una prueba externa de `56d77b3` en Android API 34 arm64 Release, el banner adaptativo de posición fija volvió de inmediato tras ocultarlo y regresar al menú. En una vuelta tras un vídeo recompensado, `loaded=true` y `showing=true` coincidieron con un contenedor de 1325 × 115 píxeles sin contenido visible. El anuncio reapareció al siguiente `loaded` e `impression`, unos 21 segundos después. Es una observación aislada. La causa queda sin confirmar y ese tiempo no debe usarse como plazo de reintento.
+
+La misma integración informó de que la tarjeta Native pasó la validación de Google en Android e iOS. Estas comprobaciones de vistas fijas no acreditan el recorrido HTML con inventario de prueba.
+
 ## Resultados de la verificación del 14 de diciembre de 2026 UTC
 
 - JasperEngine nightly-20261213 creó el proyecto, ejecutó Play y exportó las dos plataformas. Se verificaron los manifiestos fusionados general, mixed con valores de CI y children sin AD_ID.
@@ -138,3 +144,4 @@ Para verificar demanda hace falta una app key configurada en Wortise. Inyéctala
 6. Comprueba NO_FILL, pérdida de conexión y espera por cooldown. Una respuesta NO_FILL comprueba la ruta de error. No demuestra una presentación correcta.
 7. Verifica cambios de escena y destrucción. Los slots retirados no deben volver a emitir recompensas. No exijas ingresos positivos en modo test.
 8. En el [ejemplo HTML](HTML.md), prueba una unidad de banner MREC y una de Native por separado. Desplaza desde un margen, gira el móvil y abre un diálogo. Comprueba que el contenido aparece entero, desaparece al recortarse y no tapa controles. Revisa la identificación publicitaria y los controles de privacidad de la tarjeta con medios. Distingue `shown` de `impression`. No pulses anuncios.
+9. Con el mismo banner ya cargado, compara el regreso al menú tras ocultarlo con y sin un vídeo recompensado entre medias. Al volver, comprueba por separado la imagen en pantalla y los [estados de la vista](API.md#visibilidad-e-impresiones-de-banners-y-native). Si aparece un hueco vacío, anota tiempos relativos, medidas, `loading`, `paused` en Android y los eventos de carga, visibilidad e impresión. Omite identificadores y datos de usuario. Verifica que el juego continúa sin forzar otra carga ni conceder otra recompensa.

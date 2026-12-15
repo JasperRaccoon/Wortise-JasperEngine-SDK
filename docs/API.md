@@ -148,7 +148,7 @@ El callback de carga y los eventos conservan los significados de `load`. El cont
 | `ad:setVisible(true)` | Vuelve a comprobar visibilidad y espacio antes de mostrar. |
 | `ad:sync()` | Evalúa de nuevo el documento. La actualización por fotograma ya es automática. |
 | `ad:destroy()` | Retira suscripciones, restaura las dimensiones que escribió el SDK y libera el slot. Puede repetirse. |
-| `ad.slot`, `ad.showing`, `ad.destroyed`, `ad.reason` | Identificador local, visibilidad confirmada, fin del vínculo y último estado o código de fallo. |
+| `ad.slot`, `ad.showing`, `ad.destroyed`, `ad.reason` | Identificador local, última visibilidad confirmada del contenedor nativo, fin del vínculo y último estado o código de fallo. |
 
 En un slot HTML, `W.state` y los eventos de vista incluyen `htmlId`, `position="html"` y `placement`. Una vez colocada la vista, `xPx` e `yPx` representan su esquina superior izquierda en píxeles de pantalla. Los eventos `shown` y `hidden` indican cambios de visibilidad. El movimiento sin cambio de tamaño se consulta con `W.state`. El evento `destroyed` identifica el vínculo que se retiró. Una nueva solicitud de consentimiento destruye también estos vínculos.
 
@@ -170,6 +170,14 @@ En un slot HTML, `W.state` y los eventos de vista incluyen `htmlId`, `position="
 | `W.destroyAll(cb)` | Libera todos los slots del plugin. No cancela listeners Lua. |
 
 El estado incluye `slot`, `format`, `loaded`, `loading`, `showing`, `destroyed`, `managed`, `autoReload`, `inCooldown` y `cooldownRemainingMs`. Una vista ya creada añade `position`, `width`, `height`, `widthPx`, `heightPx` e `insetPx`. Un banner añade `collapsible`, `autoRefreshEnabled`, `refreshSeconds` y, en Android, `paused`. Espera al layout para utilizar medidas definitivas.
+
+### Visibilidad e impresiones de banners y Native
+
+En un banner o una tarjeta Native, `loaded=true` indica que el puente recibió una carga satisfactoria y el anuncio sigue disponible. El evento `shown` y el estado `showing=true` indican que el plugin hizo visible el contenedor nativo. Puede conservar esas medidas y ese estado aunque el contenido tarde en reaparecer tras un vídeo. El puente no comprueba los píxeles de la creatividad.
+
+Para contar impresiones usa únicamente `impression`. Ocultar y volver a mostrar la misma vista puede emitir otro `shown` sin una nueva impresión. Para ingresos usa `revenue`. No bloquees el regreso al juego esperando ninguno de esos eventos.
+
+Si un banner tarda en reaparecer, conserva su instancia y deja que Wortise gestione el refresco. Comprueba en `W.state` las medidas, `loading`, `autoRefreshEnabled` y, en Android, `paused`. Si el juego llamó a `W.pause` explícitamente, debe equilibrarlo con `W.resume`. Evita pedir otra carga para forzar el refresco, como indican las guías de [Android](https://docs.wortise.com/android-sdk/best-practices/) e [iOS](https://docs.wortise.com/ios-sdk/best-practices/).
 
 ## Eventos
 

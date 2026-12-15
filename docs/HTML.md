@@ -92,7 +92,7 @@ El callback opcional de `W.bindHtml` confirma la aceptación de la carga. Los re
 | Estado o código | Qué comprobar |
 |---|---|
 | `loading` | Espera el resultado de red. |
-| `visible` | Se confirmó la colocación. La impresión real llega por el evento `impression`. |
+| `visible` | El contenedor nativo está colocado. El contenido puede tardar en reaparecer tras un vídeo. Consulta [visibilidad e impresiones](API.md#visibilidad-e-impresiones-de-banners-y-native). |
 | `hidden` | Revisa el selector, visibilidad del documento, recortes, diálogos, foco y la condición `when`. |
 | `too_small` | Es normal durante la medición inicial. Si persiste, revisa el tamaño CSS y el espacio disponible. |
 | `unsafe`, `viewport`, `invalidated` | La vista nativa detectó insets, cambio de tamaño o una transición. Tras un cambio de geometría se vuelve a evaluar el hueco. |
