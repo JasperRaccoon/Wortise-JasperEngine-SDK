@@ -146,6 +146,15 @@ local function close(self, release, reason)
     if release then self.invoke("destroy", {slot=self.slot, htmlId=self.tag}) end
 end
 
+local function awaitBanner(self, reason)
+    -- A refresh can fail while an older move is still in flight. Drop its
+    -- acknowledgment and hide the stale rectangle until the next loaded event.
+    local hide = self.showing or self.pending ~= nil
+    self.pending, self.last, blocked[self] = nil, nil, nil
+    self.ready, self.showing, self.reason = false, false, reason
+    if hide then self.invoke("place", {slot=self.slot, htmlId=self.tag, visible=false}) end
+end
+
 local function update(self)
     local q, sx, sy = frame(self)
     if self.destroyed or not self.ready then return end
@@ -162,6 +171,7 @@ local function update(self)
         if self.destroyed or self.pending ~= q then return end
         self.pending = nil
         if code then
+            if self.format == "banner" and code == "not_loaded" then return awaitBanner(self, code) end
             if code == "busy" or code == "not_ready" then
                 self.retry = 12
                 self.last, self.showing, self.reason = nil, false, code
@@ -224,7 +234,12 @@ return function(W, invoke, doc, selector, config, cb)
             return
         end
         if e.type == "destroyed" then close(self, false, "destroyed")
-        elseif e.type == "failed" then close(self, true, e.code)
+        elseif e.type == "failed" then
+            if self.format == "banner" and e.phase == "load" then
+                -- A refresh or a first fill can fail. The same provider view
+                -- owns its retry timer and may emit loaded again.
+                awaitBanner(self, e.code)
+            else close(self, true, e.code) end
         -- A same-size refresh can stay on screen. The next placement returns
         -- the new intrinsic size if the provider did change it.
         elseif e.type == "loaded" then self.ready, self.last = true, nil

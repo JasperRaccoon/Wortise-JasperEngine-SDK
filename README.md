@@ -1,7 +1,9 @@
 # Wortise para JasperEngine
 
-Plugin nativo con una API Lua para Android e iOS. Incluye App Open, banner, intersticial, rewarded, Native, ingresos por impresión, consentimiento y pruebas. Verificado con **JasperEngine nightly-20261213**. El juego entrega la configuración en memoria. Este repositorio no incluye servicios de configuración, credenciales ni binarios de las redes.
+**Versión 1.2.0**. Plugin para Android e iOS con un controlador reutilizable en Lua y C++. Incluye App Open, banner, intersticial, rewarded, Native, ingresos por impresión, consentimiento y pruebas. Verificado con **JasperEngine nightly-20261213**. El juego entrega la configuración en memoria. Este repositorio no incluye servicios de configuración, credenciales ni binarios de las redes.
 
+- [Controlador compartido, precarga y recompensas](docs/CONTROLLER.md)
+- [Consentimiento, ATT y mediación](docs/PRIVACY.md)
 - [Instalación, perfiles y compilación](docs/INTEGRATION.md)
 - [Banners y tarjetas Native en HTML/CSS](docs/HTML.md)
 - [App Open al volver a un juego en Android](docs/API.md#app-open-manual-al-reanudar-android)
@@ -20,7 +22,7 @@ python3 tools/install.py /ruta/al/juego
 python3 tools/install.py /ruta/al/juego --check
 ```
 
-El instalador lee `luaDir` de `project.yaml`, copia el módulo y añade `plugins/native/Wortise`. Conserva la configuración del proyecto. Si la audiencia incluye menores, lee los [perfiles de Android](docs/INTEGRATION.md#público-de-android) antes de instalar.
+El instalador lee `luaDir` de `project.yaml`, copia los tres módulos Lua y añade `plugins/native/Wortise`. Conserva la configuración del proyecto. Si la audiencia incluye menores, lee los [perfiles de Android](docs/INTEGRATION.md#público-de-android) antes de instalar.
 
 En **Project Settings → Native Plugins → Wortise**, introduce el Google App ID de cada plataforma de destino. Configura Android con mínimo 24, objetivo 36 e Internet Require. Usa iOS 15 o posterior. Los dos identificadores de Google se fijan en la compilación. **La clave Wortise se entrega al iniciar el proceso. Cada carga recibe su propio placement.**
 
@@ -28,50 +30,49 @@ En **Project Settings → Native Plugins → Wortise**, introduce el Google App 
 
 Para probar el flujo de juego sin conexión, añade [WortiseProbe.lua](examples/WortiseProbe.lua) a un objeto de la escena y pulsa Play. El resultado correcto es `wortiseProbeResult == "PASS"`. El mock requiere activación explícita. En móvil esta prueba solo consulta el estado y comprueba el rechazo de una carga previa al inicio.
 
-Para solicitar anuncios de prueba en móvil, inicia una vez desde una pantalla activa y registra los eventos antes de cargar.
+## Usar el controlador
+
+Crea una sesión por aplicación. El controlador inicia el CMP cuando el juego indica que puede abrir formularios. En iOS pide ATT cuando corresponde. Incluye la explicación de privacidad del juego con `--att-description` o en el plist final. Para C++ usa `python3 tools/export_cpp.py "$BUILD/generated"` y añade el directorio generado a tus includes.
 
 ```lua
 local W = require("wortise")
+local ads = W.controller({
+    init = {appKey=config.appKey, test=true},
+    att = true,
+    placements = {coins={format="rewarded"}},
+})
 
-local function start(appKey, grantReward, reportError)
-    local listener = W.on(function(e)
-        if e.slot ~= "continue-1" then return end
-        if e.type == "rewarded" then grantReward(e.slot) end
-        if e.type == "failed" then reportError(e.code) end
-    end)
-    W.initialize({appKey=appKey, test=true}, function(_, _, code)
-        if code then return reportError(code) end
-        W.requestConsent(function(_, _, cmpError)
-            if cmpError then return reportError(cmpError) end
-            W.load({slot="continue-1", format="rewarded"}, function(_, _, loadError)
-                if loadError then reportError(loadError) end
-            end)
-        end)
-    end)
-    return listener
+-- En la actualización del juego, antes de atender los botones.
+local function update(safeForPrompts, safeForAds, justResumed)
+    ads:tick({
+        nowMs=math.floor(Engine.systemTime*1000), resumed=justResumed,
+        foreground=Engine.isVisible, focused=Engine.isFocused,
+        canPrompt=safeForPrompts, canShow=safeForAds,
+    })
+    while true do
+        local event = ads:poll()
+        if not event then break end
+        if event.type == "rewarded" then grantOnce(event.attemptId) end
+    end
 end
 
--- Llama a esta función solo al pulsar el botón de continuar.
-local function onContinue(onUnavailable)
-    W.isLoaded("continue-1", function(ready)
-        if not ready then return onUnavailable() end
-        W.show("continue-1", function(_, _, code)
-            if code then onUnavailable() end
-        end)
-    end)
+-- En el botón del vídeo. El juego asigna un identificador de transacción único.
+local function onWatch(transactionId)
+    return ads:show("coins", transactionId)
 end
 ```
 
-En modo de prueba, omitir `adUnitId` elige la [unidad pública del formato](https://docs.wortise.com/test-ad-units/).
-En producción, usa `test=false` de forma explícita e inyecta cada `adUnitId`. El juego debe controlar los límites de frecuencia, la elegibilidad y la persistencia de los premios. Libera el slot con `W.destroy` y la suscripción con `W.off` cuando ya no esperes eventos.
+La precarga empieza tras confirmar el permiso para solicitar anuncios. Desactivar la personalización permite continuar cuando Google admite la solicitud. Si el formulario falla se consulta el permiso previo de UMP. Si aún no hay autorización, puedes utilizar una [promoción local sin rastreo](docs/PRIVACY.md) mientras se reintenta. No hay garantía de inventario.
 
-El [ejemplo de integración](examples/Ads.lua) incluye los cinco formatos, ATT opcional, placements dinámicos, cierre de sesión de la escena y manejo de errores.
+El controlador renueva anuncios caducados, respeta los plazos del proveedor y conserva las recompensas tardías. Wortise administra los reintentos de banner. En prueba, omitir `adUnitId` elige la [unidad pública](https://docs.wortise.com/test-ad-units/). En producción pasa `test=false` e inyecta cada `adUnitId`.
 
-**Si usas App Open manual en Android**, desde 1.1.2 consulta `W.state(slot)` al volver al juego. Espera a `presentationReady=true` mientras el jugador siga esperando. Una presentación inmediata desde `onResume` puede recibir `busy` durante el giro desde Inicio. El [ejemplo Lua](examples/AppOpenOnResume.lua) limita los reintentos y descarta el intento cuando el jugador interviene. Actualiza el plugin completo y vuelve a exportar Android.
+Consulta [la referencia del controlador](docs/CONTROLLER.md) y los ejemplos en [Lua](examples/Controller.lua) y [C++](examples/Controller.cpp). También se conserva la [API de bajo nivel](docs/API.md). Elige una gestión de sesión por juego.
+
+**Si usas App Open manual en Android**, con la API de bajo nivel desde 1.1.2 consulta `W.state(slot)` al volver al juego. Espera a `presentationReady=true` mientras el jugador siga esperando. Una presentación inmediata desde `onResume` puede recibir `busy` durante el giro desde Inicio. El [ejemplo Lua](examples/AppOpenOnResume.lua) limita los reintentos y descarta el intento cuando el jugador interviene. Actualiza el plugin completo y vuelve a exportar Android.
 
 ## Colocar un anuncio en HTML
 
-Reserva un hueco en un documento de pantalla con `<div id="anuncio"></div>`. Usa la versión 1.1.1 o posterior en Android para que los bordes acompañen al anuncio al desplazar la lista. En el script del mismo GameObject, después del consentimiento, usa
+Con el controlador usa `ads:bindHtml(nombre, doc, selector)` antes de habilitar la ubicación. Para la API de bajo nivel, reserva un hueco en un documento de pantalla con `<div id="anuncio"></div>`. Usa la versión 1.1.1 o posterior en Android para que los bordes acompañen al anuncio al desplazar la lista. En el script del mismo GameObject, después del consentimiento, usa
 
 ```lua
 local W = require("wortise")

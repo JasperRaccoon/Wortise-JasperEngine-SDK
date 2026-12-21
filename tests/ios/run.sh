@@ -27,6 +27,7 @@ for i in {1..45}; do
         grep -q '^PASS iOS bridge' "$out"
         build_test 'generic/platform=iOS' build/device.log
         echo "PASS unsigned iOS build"
+        python3 ../../tools/check_ios_privacy.py build/data/Build/Products/Debug-iphoneos/WortiseTests.app --require-att
         exit 0
     fi
     sleep 0.5

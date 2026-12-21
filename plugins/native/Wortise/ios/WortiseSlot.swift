@@ -25,6 +25,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
     init(_ options: WOptions) { self.options = options }
 
     var consumed: Bool { closed && !options.autoReload }
+    var awaitingReward: Bool { consumed && options.format == "rewarded" && !completed }
     private var live: Bool { sdk.slots[options.id] === self }
     private var visible: Bool { overlay?.isHidden == false }
     var destroyed: Bool {
@@ -118,8 +119,13 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
         DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timeout)
     }
 
+    func checkCooldown() throws {
+        let wait = cooldown
+        if wait > 0 { throw WFailure("cooldown", "Wait before retrying this unit", cooldown: wait) }
+    }
+
     func load() throws {
-        try wCheck(cooldown == 0, "cooldown", "Wait before retrying this unit")
+        try checkCooldown()
         let collapse: WACollapsiblePosition? = options.collapsible ? (options.edge == "top" ? .top : .bottom) : nil
         let parameters = WARequestParameters(agent: options.agent.isEmpty ? nil : options.agent, collapsible: collapse)
         startLoading()
@@ -135,7 +141,7 @@ final class WSlot: NSObject, WAAppOpenDelegate, WAInterstitialDelegate, WAReward
         guard available else {
             if tryOnly, let appOpen = fullscreen as? WAAppOpenAd {
                 if !loading {
-                    try wCheck(cooldown == 0, "cooldown", "Wait before retrying")
+                    try checkCooldown()
                     closed = false
                     startLoading()
                     appOpen.tryToShowAd(from: controller)

@@ -45,7 +45,7 @@ para distinguir cobertura de firmas, ejecución con datos sintéticos y pruebas 
 
 ## Operaciones y límites
 
-Se comprueban las 28 funciones públicas de Lua, las 25 operaciones de puente y las firmas
+Se comprueban las 29 funciones públicas de Lua, las 25 operaciones de puente y las firmas
 de inicio y consentimiento. Algunas operaciones son específicas de una plataforma. El resto
 de la API Lua administra la disponibilidad del plugin y las suscripciones.
 
@@ -54,7 +54,9 @@ de la API Lua administra la disponibilidad del plugin y las suscripciones.
 | Integración con JasperEngine | JasperNative | JasperNative | available, on, off |
 | Inicio y espera | WortiseSdk | WortiseAds.shared | initialize, wait, status, initialized |
 | Ajustes antes de iniciar | AdSettings, WortiseLog | WAAdSettings, WortiseLog | appKey, test, childDirected, maxAdContentRating, logLevel |
-| CMP | requestIfRequired, request, edit | request(ifRequired:), request | requestConsent, getConsent, consent |
+| CMP | requestIfRequired, request, edit | request(ifRequired:), request, presentPrivacyOptionsForm | requestConsent, getConsent, consent |
+| Elegibilidad UMP | ConsentInformation.canRequestAds() | ConsentInformation.shared.canRequestAds | canRequestAds, consentStatus, privacyOptionsRequired |
+| [Controlador compartido](CONTROLLER.md) | Lua y C++ | Lua y C++ | controller, tick, ready, status, enable, visible, place, bindHtml, unbindHtml, show, poll, privacy, stop |
 | Cambio de consentimiento | ConsentManager.addListener | WAConsentDelegate.didConsentChange | consentChanged |
 | ATT | unsupported | ATTrackingManager | requestTracking, tracking |
 | Ubicación | Activity.requestPermissions | unsupported | requestLocation, location |

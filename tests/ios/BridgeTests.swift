@@ -74,7 +74,10 @@ extension Scene {
         try check(call("destroy", ["slot": "missing"])["value"] as? Bool == true, "destroy")
         try check(call("isDestroyed", ["slot": "missing"])["value"] as? Bool == true, "released slot")
         try check(call("show", ["slot": "missing"])["code"] as? String == "unknown_slot", "show")
-        try check((call("getConsent")["value"] as? WFields)?["finished"] as? Bool == false, "CMP")
+        let privacy = call("getConsent")["value"] as? WFields
+        try check(privacy?["finished"] as? Bool == false && privacy?["canRequestAds"] as? Bool == false
+                  && privacy?["privacyOptionsRequired"] is Bool && privacy?["consentStatus"] is String
+                  && privacy?["tracking"] is String, "UMP / ATT before initialization")
         guard let controller = JasperNative.viewController else { throw WFailure("no_view", "No root") }
         let initial = controller.view.subviews.count
         do {
@@ -116,10 +119,10 @@ extension Scene {
         r.didShow(rewardedAd: reward)
         try check(testBalance() == 1, "pause once")
         r.didDismiss(rewardedAd: reward)
-        try check(testBalance() == 0 && count("rewarded") == 0, "dismissal does not reward")
+        try check(testBalance() == 0 && count("rewarded") == 0 && r.awaitingReward, "dismissal does not reward")
         r.complete(success: true, amount: 2, label: "coin")
         r.complete(success: true, amount: 2, label: "coin")
-        try check(count("rewarded") == 1 && count("completed") == 1, "late duplicate reward")
+        try check(count("rewarded") == 1 && count("completed") == 1 && !r.awaitingReward, "late duplicate reward")
         reward.destroy()
         r.destroy()
         let r2 = try slot("rewarded")
@@ -138,6 +141,12 @@ extension Scene {
         let appOpen = WAAppOpenAd(adUnitId: "test-app-open")
         open.didFailToLoad(appOpenAd: appOpen, error: .noFill)
         try check(open.cooldown > 0, "cooldown")
+        do {
+            try open.checkCooldown()
+            throw WFailure("validation", "cooldown ignored")
+        } catch let error as WFailure where error.code == "cooldown" {
+            try check((error.cooldown ?? 0) > 0, "cooldown delay")
+        }
         appOpen.destroy()
         open.destroy()
 

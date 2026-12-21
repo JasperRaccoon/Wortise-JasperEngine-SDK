@@ -110,6 +110,7 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
 
     private boolean live() { return slots.get(id) == this; }
     boolean consumed() { return closed && !autoReload; }
+    boolean awaitingReward() { return consumed() && format.equals("rewarded") && !completed; }
     boolean destroyed() {
         if (!live()) return true;
         if (manager != null) return manager.isDestroyed();
@@ -257,8 +258,13 @@ final class WortiseSlot implements AppOpenAd.Listener, InterstitialAd.Listener, 
         return manualOpen != null && !loading && available() && manualOpen.orientationMismatch(a);
     }
 
+    void checkCooldown() {
+        long remaining = cooldown();
+        if (remaining > 0) throw new Failure("cooldown", "Wait before retrying this unit", remaining);
+    }
+
     void load(Activity a) {
-        require(cooldown() == 0, "cooldown", "Wait before retrying this unit");
+        checkCooldown();
         RequestParameters params = new RequestParameters();
         if (!agent.isEmpty()) params.setAgent(agent);
         if (collapsible) params.setCollapsible(position.startsWith("top") ? CollapsiblePosition.TOP : CollapsiblePosition.BOTTOM);

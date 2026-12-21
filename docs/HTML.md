@@ -4,9 +4,11 @@ Disponible desde **Wortise para JasperEngine 1.1.0** para Android e iOS. El jueg
 
 **En Android usa 1.1.1 o posterior.** Esta revisión corrige el recorte de los bordes de banners y tarjetas durante el desplazamiento. Si usas 1.1.0, [actualiza el plugin](INTEGRATION.md#copiar-el-plugin), exporta y vuelve a compilar el juego. La API Lua sigue igual.
 
+Para la sesión 1.2.0, vincula una ubicación desactivada mediante `ads:bindHtml(nombre, doc, selector)`, actívala y usa `ads:visible(nombre, visible)`. El [controlador](CONTROLLER.md) conserva el banner al fallar una carga y admite también `place` con medidas del HUD en píxeles. La siguiente referencia describe la API de bajo nivel.
+
 ## Primera integración
 
-1. [Instala el plugin](INTEGRATION.md) y vuelve a exportar el juego. El instalador incluye `wortise.lua` y `wortise_html.lua`. Los ejemplos se copian por separado.
+1. [Instala el plugin](INTEGRATION.md) y vuelve a exportar el juego. El instalador incluye `wortise.lua`, `wortise_html.lua` y `wortise_controller.lua`. Los ejemplos se copian por separado.
 2. En un documento de pantalla con la escena en modo Overlay u Overlay Above Layers, reserva un hueco. Evita poner botones, enlaces, márgenes negativos u otros controles dentro o encima del hueco.
 3. Tras el inicio y el consentimiento, crea **un vínculo por hueco**. El vínculo carga y presenta el anuncio. No necesita llamadas por fotograma desde el juego.
 4. Libera el vínculo al salir de la pantalla. Si vuelves a abrir el consentimiento, espera a que termine antes de crear otros vínculos.
@@ -101,7 +103,8 @@ El callback opcional de `W.bindHtml` confirma la aceptación de la carga. Los re
 | `overlap` | Se superpone con otro anuncio visible. Deja una separación real entre ambos huecos. |
 | `busy` | El slot ya estaba ocupado al vincularlo, o hay una presentación temporal en curso. Consulta `ad.destroyed`. |
 | `document_error` | Comprueba el objeto UIDocument, la condición Lua y la versión de JasperEngine. |
-| `destroyed` o código de fallo | El vínculo terminó. Retira el hueco si conviene. Para reintentar respeta el tiempo de espera del proveedor. |
+| Fallo de carga de banner | El vínculo sigue activo. Conserva la vista y espera el siguiente `loaded` del proveedor. |
+| `destroyed` u otro fallo terminal | El vínculo terminó. Retira el hueco si conviene. Para reintentar respeta el tiempo de espera del proveedor. |
 
 En caso de `failed` o rechazo de carga, el vínculo finaliza. No reintenta por fotograma. `W.state(slot, cb)` devuelve las últimas medidas y la ubicación del anuncio en píxeles mientras exista. Consulta la [referencia completa](API.md#anclaje-a-un-elemento-html).
 

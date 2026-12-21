@@ -22,7 +22,8 @@ local function status()
 end
 
 local function privacy()
-    return {finished=consent, exists=false, canCollectData=false, canRequestPersonalizedAds=false}
+    return {finished=consent, exists=false, canCollectData=false, canRequestPersonalizedAds=false,
+        canRequestAds=consent, consentStatus=consent and "notRequired" or "unknown", privacyOptionsRequired=false}
 end
 
 local function state(s)

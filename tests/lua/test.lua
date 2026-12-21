@@ -33,7 +33,7 @@ function Native.emitMock(name, channel, payload)
 end
 
 local W = require("wortise")
-assert(W.available() and W.version == "1.1.2")
+assert(W.available() and W.version == "1.2.0")
 local rows = {}
 local listener = W.on(function(e)
     assert(not e.appKey and not e.adUnitId and e.type)
@@ -189,3 +189,62 @@ print("PASS example lifecycle")
 
 dofile("tests/lua/app_open.lua")(W)
 dofile("tests/lua/html.lua")(W, run, drain, listeners)
+dofile("tests/lua/controller.lua")
+
+local received = {}
+local session = require("Controller").new(config, {}, function(id) received[#received+1]=id end)
+local frame = {entitlementsKnown=false,noAds=false,menuSafe=true,purchasing=false,
+    privacySafe=true,presentationSafe=true,stripWidthPx=400,stripHeightPx=100,showNews=false}
+local function step()
+    Engine.systemTime = (Engine.systemTime or 0) + 0.1
+    session:update(frame)
+    drain()
+end
+for i=1,6 do step() end
+assert(session.ads:ready("coins") and not session.ads:ready("launch"))
+frame.entitlementsKnown=true
+for i=1,5 do step() end
+assert(session.ads:status("menu").showing and session.ads:ready("level"))
+assert(session:watch("transaction") and not session:watch("duplicate"))
+for i=1,5 do step() end
+assert(#received==1 and received[1]=="transaction" and session.ads:ready("coins"))
+frame.noAds=true
+step()
+assert(not session.ads:status("menu").slot and not session.ads:ready("level"))
+assert(session.ads:stop() and not next(listeners))
+drain()
+print("PASS shared session example, entitlement filter, banner and reward")
+
+-- First launch with no usable consent and no network. Use the actual Lua adapter
+-- and sample HUD. The fallback stays local and vanishes on the next CMP attempt.
+local original = Native.callAsync
+local impressions = 0
+local function offline(name, method, args, callback, options)
+    local op = args[1].op
+    if op=="requestConsent" or op=="getConsent" then
+        queue[#queue+1]=function()
+            if op=="requestConsent" then callback(nil,"offline","sdk_error")
+            else callback({finished=true,canRequestAds=false,consentStatus="required"}) end
+        end
+        return {}
+    end
+    assert(op~="load" and op~="show" and op~="place")
+    return original(name,method,args,callback,options)
+end
+Native.callAsync=offline
+local house={style={}}
+local doc={exists=true,getElementById=function(_,id) if id=="house-ad" then return house end end}
+session=require("Controller").new(config,{},function() error("No local rewards") end,
+    function(e) if e.type=="impression" or e.type=="revenue" then impressions=impressions+1 end end)
+session:bindMenu(doc,"Publicidad · Promoción propia")
+frame.noAds=false
+for i=1,6 do step() end
+assert(house.style.display=="block" and house.textContent=="Publicidad · Promoción propia")
+assert(session:privacySettings())
+step()
+assert(house.style.display=="none" and house.textContent=="" and impressions==0)
+assert(session.ads:stop())
+Native.callAsync=original
+drain()
+assert(not next(listeners))
+print("PASS offline first launch with local promotion, no ad requests or simulated revenue")

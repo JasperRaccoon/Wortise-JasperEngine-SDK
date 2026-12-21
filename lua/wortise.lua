@@ -56,13 +56,22 @@
 ---@field revenue? {value:number, currency:string?, precision:string?, source:string?}
 
 ---@class Wortise
-local W = { version = "1.1.2" }
+local W = { version = "1.2.0" }
 local plugin, channel = "Wortise", "event"
 
 W.testUnits = {
     appOpen = "test-app-open", banner = "test-banner", native = "test-native",
     interstitial = "test-interstitial", rewarded = "test-rewarded",
 }
+
+---@class WortiseConsent
+---@field finished boolean
+---@field canRequestAds boolean
+---@field canRequestPersonalizedAds boolean
+---@field canCollectData boolean
+---@field consentStatus "unknown"|"required"|"notRequired"|"obtained"
+---@field privacyOptionsRequired boolean
+---@field tracking? "authorized"|"denied"|"restricted"|"notDetermined"|"unknown"
 
 function W.available()
     return Native ~= nil and Native.has(plugin, "invoke")
@@ -143,4 +152,132 @@ function W.state(slot, cb) return invoke("state", {slot=slot}, cb) end
 function W.tryToShow(slot, cb) return invoke("tryToShow", {slot=slot}, cb) end
 function W.assets(slot, cb) return invoke("assets", {slot=slot}, cb) end
 function W.destroy(slot, cb) return invoke("destroy", {slot=slot}, cb) end
+
+local serial = 0
+---@class WortisePlacement
+---@field format WortiseFormat
+---@field adUnitId? string
+---@field enabled? boolean
+---@field size? WortiseSize
+---@field position? WortisePosition
+---@field refreshSeconds? integer
+---@field ttlMs? integer
+---@field manualLayout? boolean
+---@field localAsset? string Non-rewarded, offline resource in the host game
+
+---@class WortiseControllerConfig
+---@field init WortiseInit
+---@field placements table<string,WortisePlacement>
+---@field att? boolean Defaults to true for eligible users
+---@field lateRewardMs? integer Defaults to 120000
+
+---@class WortiseFrame
+---@field nowMs number Monotonic time, including background time
+---@field foreground boolean
+---@field focused boolean
+---@field canPrompt boolean
+---@field canShow boolean
+---@field canLoad? boolean
+---@field resumed? boolean First frame after resume if background ticks were suspended
+
+-- One app-scoped controller. Deliver bridge messages on the next tick, using
+-- that frame's clock and focus, even if the native event preceded its reply.
+---@param config WortiseControllerConfig
+---@param owner? ScriptInstance
+---@return WortiseController
+function W.controller(config, owner)
+    serial = serial + 1
+    local core = require("wortise_controller")(config, "w.lua." .. serial .. ".")
+    local inbox, html, bindings = {}, {}, {}
+    local listener = W.on(function(e)
+        if e.type == "destroyed" then bindings[e.slot] = nil end
+        inbox[#inbox+1] = {event=e}
+    end, owner)
+
+    local function dispatch(cmd)
+        local q = cmd.request
+        local function reply(value, message, code)
+            if listener and q.op ~= "destroy" then
+                inbox[#inbox+1] = {id=cmd.id, value=value, code=code or (message and "bridge_error")}
+            end
+        end
+        local target, binding = html[cmd.name], bindings[q.slot]
+        if target and q.op == "load" then
+            q.when, q.autoSize = target.when, target.autoSize
+            local view = W.bindHtml(target.doc, target.selector, q, reply)
+            bindings[q.slot] = view
+            view:setVisible(false)
+        elseif binding and q.op == "destroy" then
+            bindings[q.slot] = nil
+            binding:destroy()
+        elseif binding and (q.op == "show" or q.op == "hide") then
+            binding:setVisible(q.op == "show")
+            reply(true)
+        else
+            invoke(q.op, q, reply, cmd.timeout)
+        end
+    end
+    local function flush()
+        local commands = core:drain()
+        if commands then for _, cmd in ipairs(commands) do dispatch(cmd) end end
+    end
+    ---@class WortiseController
+    local ads = {}
+    ---@param frame WortiseFrame
+    function ads:tick(frame)
+        -- A removed scene must not trigger a load/destroy loop on a dead document.
+        for name, target in pairs(html) do
+            if not target.doc.exists then
+                core:enable(name, false)
+                html[name] = nil
+            end
+        end
+        local updates = inbox
+        inbox = {}
+        core:tick(frame, updates)
+        flush()
+    end
+    function ads:bindHtml(name, document, selector, options)
+        local p = assert(core.placements[name], "Unknown placement")
+        assert(p.view and not p.manual and not p.slot and document and type(selector) == "string", "Bind an idle view before loading")
+        html[name] = {doc=document, selector=selector, when=options and options.when, autoSize=options and options.autoSize}
+    end
+    function ads:unbindHtml(name)
+        if not html[name] then return end
+        core:enable(name, false)
+        html[name] = nil
+        flush()
+    end
+    function ads:enable(name, enabled) core:enable(name, enabled); flush() end
+    function ads:visible(name, visible) core:visible(name, visible); flush() end
+    function ads:place(name, rect)
+        local sent = core:place(name, rect)
+        flush()
+        return sent
+    end
+    function ads:ready(name) return core:ready(name) end
+    function ads:status(name) return core:status(name) end
+    function ads:poll() return core:poll() end
+    ---@param name string
+    ---@param attemptId? string Required for rewarded
+    ---@return boolean sent
+    function ads:show(name, attemptId)
+        local sent = core:show(name, attemptId)
+        flush()
+        return sent
+    end
+    function ads:privacy()
+        local sent = core:privacy()
+        flush()
+        return sent
+    end
+    function ads:stop()
+        if not core:stop() then return false end
+        flush()
+        if listener then W.off(listener); listener = nil end
+        inbox, html, bindings = {}, {}, {}
+        return true
+    end
+    return ads
+end
 return W

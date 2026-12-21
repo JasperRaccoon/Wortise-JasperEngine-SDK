@@ -14,7 +14,8 @@ function HtmlAds:open(slot, format, adUnitId, preview)
     box.style.display = "block"
     local ad
     self.listener = W.on(function(e)
-        if self.ad == ad and e.slot == slot and e.htmlId == ad.tag and e.type == "failed" and box:isValid() then
+        if self.ad == ad and e.slot == slot and e.htmlId == ad.tag and e.type == "failed"
+            and not (format == "banner" and e.phase == "load") and box:isValid() then
             box.style.display = "none"
         end
     end, self)

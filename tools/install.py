@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Install just the bridge and Lua module into a JasperEngine project. No network access."""
+"""Install the bridge, Lua modules and optional C++ include. No network access."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
+if __package__:
+    from .export_cpp import header
+else:
+    from export_cpp import header
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = Path("plugins/native/Wortise")
@@ -27,7 +32,14 @@ def lua_dir(project, override):
     return Path(value or ".")
 
 
-def configure(manifest, audience, platform):
+def configure(manifest, audience, platform, att_description=None):
+    if att_description is not None:
+        if audience == "children" or not att_description.strip() or any(
+                ord(c) < 32 or c in "\u2028\u2029" for c in att_description) or "${" in att_description:
+            raise ValueError("ATT requires a single literal description for an eligible audience")
+        value = json.dumps(att_description.strip(), ensure_ascii=False)
+        manifest = manifest.replace("  plist_entries:\n",
+                                    '  plist_entries:\n    NSUserTrackingUsageDescription: ' + value + '\n')
     if audience != "general":
         manifest = "\n".join(
             '    - "com.wortise:android-sdk-families:1.8.1"' if "com.wortise:android-sdk:" in line else line
@@ -49,20 +61,23 @@ def configure(manifest, audience, platform):
     return manifest.replace("values:\nandroid:", "values: []\nandroid:")
 
 
-def install(project, lua=None, audience="general", google_from_env=None, force=False, check=False):
+def install(project, lua=None, audience="general", google_from_env=None, force=False, check=False,
+            att_description=None, cpp_dir=None):
     project = project.resolve()
     if not (project / "project.yaml").is_file():
         raise ValueError("Expected project.yaml in the game root")
     lua_path = lua_dir(project, lua)
     files = {lua_path / name: (ROOT / "lua" / name).read_bytes()
-             for name in ("wortise.lua", "wortise_html.lua")}
+             for name in ("wortise.lua", "wortise_html.lua", "wortise_controller.lua")}
+    if cpp_dir is not None:
+        files[Path(cpp_dir) / "WortiseController.hpp"] = header()
     for path in (ROOT / PLUGIN).rglob("*"):
         rel = path.relative_to(ROOT)
         if not path.is_file() or path.suffix == ".meta" or any(part.startswith(".") for part in rel.parts):
             continue
         data = path.read_bytes()
         if path.name == "plugin.yaml":
-            data = configure(data.decode(), audience, google_from_env).encode()
+            data = configure(data.decode(), audience, google_from_env, att_description).encode()
         elif path.name == "wortise.xml":
             data = data.replace(b">general<", b">" + audience.encode() + b"<")
         elif path.name == "proguard-rules.pro" and audience != "general":
@@ -94,6 +109,8 @@ if __name__ == "__main__":
     parser.add_argument("project", type=Path)
     parser.add_argument("--lua-dir", dest="lua", help="Relative to game root. Default reads luaDir from project.yaml")
     parser.add_argument("--audience", choices=["general", "mixed", "children"], default="general")
+    parser.add_argument("--att-description", help="App-specific NSUserTrackingUsageDescription for iOS")
+    parser.add_argument("--cpp-dir", help="Stage the generated C++ include relative to the project root")
     parser.add_argument("--google-from-env", choices=["android", "ios", "both"],
                         help="CI staging only. Bake GOOGLE_APP_ID_ANDROID / GOOGLE_APP_ID_IOS into the plugin")
     parser.add_argument("--force", action="store_true", help="Replace changed SDK files")

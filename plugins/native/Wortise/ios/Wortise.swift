@@ -1,5 +1,6 @@
 import UIKit
 import AppTrackingTransparency
+import UserMessagingPlatform
 import WortiseSDK
 
 typealias WFields = [String: Any]
@@ -7,9 +8,11 @@ typealias WFields = [String: Any]
 struct WFailure: Error {
     let code: String
     let message: String
-    init(_ code: String, _ message: String) {
+    let cooldown: Int?
+    init(_ code: String, _ message: String, cooldown: Int? = nil) {
         self.code = code
         self.message = message
+        self.cooldown = cooldown
     }
 }
 
@@ -86,6 +89,7 @@ struct WRequest {
                 var e: WFields = ["code": reason.code, "message": reason.message]
                 e["slot"] = fields["slot"] as? String
                 e["op"] = fields["op"] as? String
+                e["cooldownRemainingMs"] = reason.cooldown
                 emit("error", e)
                 call.reject(reason.code, message: reason.message)
             }
@@ -187,6 +191,7 @@ struct WRequest {
         try wCheck(ready, "not_initialized", "Wait for initialize")
         try wCheck(prompt == nil, "busy", "A privacy request is open")
         try wCheck(consentFinished, "consent_required", "Finish requestConsent first")
+        try wCheck(ConsentInformation.shared.canRequestAds, "consent_pending", "Google UMP has not cleared ad requests")
     }
 
     private func status() -> WFields {
@@ -246,7 +251,18 @@ struct WRequest {
 
     private func consent() -> WFields {
         let cmp = WAConsentManager.shared
+        let info = ConsentInformation.shared
+        let status: String
+        switch info.consentStatus {
+        case .required: status = "required"
+        case .notRequired: status = "notRequired"
+        case .obtained: status = "obtained"
+        default: status = "unknown"
+        }
         return ["finished": consentFinished, "exists": cmp.exists, "canCollectData": cmp.canCollectData,
+                "canRequestAds": info.canRequestAds, "consentStatus": status,
+                "privacyOptionsRequired": info.privacyOptionsRequirementStatus == .required,
+                "tracking": trackingStatus(ATTrackingManager.trackingAuthorizationStatus),
                 "canRequestPersonalizedAds": cmp.canRequestPersonalizedAds]
     }
 
@@ -256,12 +272,14 @@ struct WRequest {
 
     private func requestConsent(_ q: WRequest, _ call: JasperNativeCall) throws {
         let force = try q.flag("force")
-        try wCheck(try !q.flag("edit"), "unsupported", "Use force on iOS")
+        let edit = try q.flag("edit")
+        let keepRewards = try q.flag("keepDismissedRewards")
+        try wCheck(!edit || !force, "bad_args", "Choose either edit or force")
         try wCheck(ready, "not_initialized", "Initialize first")
         let vc = try controller()
         prompt = call
         consentFinished = false
-        clear()
+        for slot in Array(slots.values) where !keepRewards || !slot.awaitingReward { slot.destroy() }
         let completion: WAConsentRequestDelegate = { shown in
             DispatchQueue.main.async {
                 guard self.prompt === call else { return }
@@ -273,7 +291,9 @@ struct WRequest {
                 Self.emit("consent", value)
             }
         }
-        if force { WAConsentManager.shared.request(vc, completion: completion) }
+        if edit {
+            ConsentForm.presentPrivacyOptionsForm(from: vc) { error in completion(error == nil) }
+        } else if force { WAConsentManager.shared.request(vc, completion: completion) }
         else { WAConsentManager.shared.request(ifRequired: vc, completion: completion) }
     }
 
@@ -290,6 +310,13 @@ struct WRequest {
     private func requestTracking(_ call: JasperNativeCall) throws {
         try gate()
         try wCheck(!child, "unsupported", "ATT unavailable for child-directed requests")
+        let current = ATTrackingManager.trackingAuthorizationStatus
+        if current != .notDetermined {
+            let value = ["status": trackingStatus(current)]
+            call.resolve(value)
+            Self.emit("tracking", value)
+            return
+        }
         _ = try controller()
         guard let description = Bundle.main.object(forInfoDictionaryKey: "NSUserTrackingUsageDescription") as? String,
               !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -318,7 +345,7 @@ struct WRequest {
         let old = slots[options.id]
         try wCheck(old == nil || options.htmlId == nil, "busy", "Release the previous slot before binding")
         let next = WSlot(options)
-        try wCheck(next.cooldown == 0, "cooldown", "Wait before retrying this unit")
+        try next.checkCooldown()
         if let old = old {
             try wCheck(old !== presenting, "busy", "Slot is showing")
             if options == old.options && !old.consumed && !old.destroyed {

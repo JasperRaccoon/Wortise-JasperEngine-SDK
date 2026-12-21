@@ -96,7 +96,9 @@ public final class BridgeTests extends Activity {
             check(invoke("destroy", "slot", "missing").equals("true"), "idempotent destroy");
             check(invoke("isDestroyed", "slot", "missing").equals("true"), "released slot");
             check(invoke("requestTracking").equals("!unsupported"), "ATT");
-            check(new JSONObject(invoke("getConsent")).getBoolean("finished") == false, "consent state");
+            JSONObject privacy = new JSONObject(invoke("getConsent"));
+            check(!privacy.getBoolean("finished") && !privacy.getBoolean("canRequestAds")
+                    && privacy.has("privacyOptionsRequired") && privacy.has("consentStatus"), "consent state");
             FutureTask<Void> ui = new FutureTask<>(() -> {
                 testSlots();
                 WortiseSlot ad = slot("banner", "htmlId", "bound", "size", "mediumRectangle");
@@ -177,10 +179,10 @@ public final class BridgeTests extends Activity {
         r.onRewardedShown(null);
         check(balance == 1, "pause once");
         r.onRewardedDismissed(null);
-        check(balance == 0 && count("rewarded") == 0, "dismissal does not reward");
+        check(balance == 0 && count("rewarded") == 0 && r.awaitingReward(), "dismissal does not reward");
         r.onRewardedCompleted(null, new Reward(2, "coin", true));
         r.onRewardedCompleted(null, new Reward(2, "coin", true));
-        check(count("rewarded") == 1 && count("completed") == 1, "late duplicate reward");
+        check(count("rewarded") == 1 && count("completed") == 1 && !r.awaitingReward(), "late duplicate reward");
         r.onRewardedRevenuePaid(null, new RevenueData(new AdValue("USD", AdValue.Precision.ESTIMATED, 0.125), "test"));
         check(events.get(events.size()-1).getJSONObject("revenue").getDouble("value") == 0.125, "revenue");
         r.destroy();
@@ -202,6 +204,12 @@ public final class BridgeTests extends Activity {
         check(WortiseAppOpen.aligned(this), "manual App Open window geometry");
         open.onAppOpenFailedToLoad(null, AdError.NO_FILL);
         check(open.cooldown() > 0, "cooldown");
+        try {
+            open.checkCooldown();
+            throw new AssertionError("cooldown ignored");
+        } catch (Wortise.Failure error) {
+            check(error.code.equals("cooldown") && error.cooldown > 0, "cooldown delay");
+        }
         open.destroy();
         WortiseSlot n = slot("native");
         NativeAd.Builder builder = new NativeAd.Builder();

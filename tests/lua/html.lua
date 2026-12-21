@@ -165,6 +165,64 @@ return function(W, run, drain, listeners)
     run("load",{slot="reuse",format="banner",size="largeBanner"})
     assert(nextAd.destroyed and run("state","reuse").position=="bottom")
     run("destroy","reuse")
+    local retry = W.bindHtml(doc,"#ad",{slot="mrec-no-fill",mockOutcome="noFill"})
+    drain(); tick()
+    assert(not retry.destroyed and retry.reason=="NO_FILL" and not run("isDestroyed","mrec-no-fill"))
+    local before = count("load")
+    for i=1,130 do tick() end
+    assert(count("load")==before and not retry.destroyed)
+    retry:destroy(); drain()
+
+    -- Same wrapper and geometry used by a preloaded menu placement.
+    local sdk = W.controller({init={appKey="editor",mock=true},placements={
+        menu={format="banner"},watch={format="rewarded",mockOutcome="lateReward"}}})
+    sdk:bindHtml("menu",doc,"#ad",{autoSize=false})
+    local function step(ms)
+        sdk:tick({nowMs=ms,foreground=true,focused=true,canPrompt=true,canShow=true})
+        drain(); tick()
+    end
+    for i=1,6 do step(i) end
+    assert(sdk:ready("menu") and sdk:ready("watch"))
+    local id=sdk:status("menu").slot
+    assert(run("state",id).htmlId and not run("state",id).showing)
+    sdk:visible("menu",true)
+    step(7); step(8)
+    assert(run("state",id).showing)
+    local signal = {type="failed",slot=id,format="banner",phase="load",code="NO_FILL",htmlId=run("state",id).htmlId}
+    Native.emitMock("Wortise","event",signal)
+    drain(); step(9)
+    assert(sdk:status("menu").slot==id and not run("isDestroyed",id))
+    local moves=count("place")
+    box.rect=rect(60,40,200,94)
+    step(9)
+    assert(count("place")==moves and not run("state",id).showing, "failed banner must not chase stale bounds")
+    Native.emitMock("Wortise","event",{type="loaded",slot=id,format="banner",htmlId=signal.htmlId})
+    drain(); step(10)
+    assert(run("state",id).showing and sdk:ready("menu") and sdk:show("watch","watch-1"))
+    assert(not sdk:show("watch","watch-2") and not sdk:stop())
+    for i=11,15 do step(i) end
+    local grants=0
+    while true do
+        local e=sdk:poll()
+        if not e then break end
+        if e.type=="rewarded" then
+            assert(e.attemptId=="watch-1" and e.name=="watch" and e.reward.success)
+            grants=grants+1
+        end
+    end
+    assert(grants==1 and sdk:ready("watch") and sdk:status("menu").slot==id)
+    sdk:visible("menu",false)
+    step(16)
+    assert(not run("state",id).showing)
+    doc.exists=false
+    local loads=count("load")
+    for i=17,27 do step(i) end
+    assert(count("load")==loads and not sdk:status("menu").enabled and run("isDestroyed",id))
+    sdk:unbindHtml("menu")
+    doc.exists=true
+    assert(sdk:stop())
+    drain()
+    assert(not next(hooks) and not next(listeners))
     local last=W.bindHtml(doc,"#ad",{slot="last"})
     drain(); tick(); doc.exists=false; tick()
     assert(last.destroyed and run("isDestroyed","last") and not next(hooks) and not next(listeners))

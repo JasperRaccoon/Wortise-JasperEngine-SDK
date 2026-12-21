@@ -1,3 +1,4 @@
+-- Low-level API reference. Prefer examples/Controller.lua for automatic inventory and consent recovery.
 -- Copy to your game's Lua root. Create one session, keep it across scenes.
 -- This example never fetches configuration. All values come from the game.
 local W = require("wortise")
@@ -34,9 +35,11 @@ function Ads:start(config, ready)
         childDirected=config.childDirected, maxAdContentRating=config.maxAdContentRating,
     }, function(status, _, code)
         if code then return self.report(code) end
-        W.requestConsent(function(_, _, cmpError)
+        W.requestConsent(function(consent, _, cmpError)
             if cmpError then return self.report(cmpError) end
-            if status.platform == "ios" and config.att and not status.childDirected then
+            if not consent.canRequestAds then return self.report("consent_pending") end
+            if status.platform == "ios" and config.att and not status.childDirected
+                and consent.canRequestPersonalizedAds and consent.tracking == "notDetermined" then
                 -- Call from an active screen. Handle busy by waiting for foreground.
                 W.requestTracking(function(_, _, trackingError)
                     if trackingError then return self.report(trackingError) end
@@ -83,6 +86,7 @@ function Ads:privacySettings(after)
     self.ready = false
     return W.requestConsent({force=true}, function(consent, _, code)
         if code then return self.report(code) end
+        if not consent.canRequestAds then return self.report("consent_pending") end
         self.ready = true
         after(consent) -- Reload only the placements needed on the current screen.
     end)

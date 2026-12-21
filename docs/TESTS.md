@@ -16,6 +16,27 @@ Los runners móviles usan las dependencias oficiales. Solo se intercepta el extr
 
 Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que reconocen cambios de márgenes sin cambiar su tamaño y vuelven a retirarse. En Play se puede elegir un [resultado simulado](API.md#casos-de-prueba-sin-red-en-el-editor) para probar fallos y recompensas tardías.
 
+## Verificación de 1.2.0
+
+El 21 de diciembre de 2026 se ejecutaron los casos siguientes con inventario simulado. Las pruebas del controlador comparten la misma política entre Lua y C++. No se usaron anuncios comerciales ni cuentas de tienda.
+
+- [Lua](../tests/lua/controller.lua) comprueba UMP con y sin una decisión válida, rechazo de personalización, ATT, permisos al reanudar, fallo transitorio de ventana, inventario de los cinco formatos, reintentos de hasta 400 s comunicados por el proveedor, caducidad, rotación, reintento propio del banner, retirada de vistas y orden variable de callbacks. Incluye dos vídeos distintos cerrados a la espera del premio y una modificación de privacidad entre cierre y entrega. [La prueba de HTML](../tests/lua/html.lua) comprueba también que retirar el documento no cree un bucle de cargas.
+- El [ejemplo de sesión en Lua](../examples/Controller.lua) se prueba con un cambio de derechos de compra simulado y con una primera sesión sin conexión. La segunda prueba comprueba que la promoción local aparece y se retira, sin llamadas de carga ni eventos de impresión o ingreso.
+- [C++](../tests/cpp/controller.cpp) enlaza el controlador generado con JasperEngine y usa un proveedor sintético registrado en el `NativeBridge` real. El programa recorrió la cola del motor en Linux con las bibliotecas estáticas del proyecto de prueba y con la biblioteca del editor nightly-20261213. Se compiló también como objeto ARM64 para Android API 24, iPhone y simulador de iPhone. Esta última comprobación prueba cabeceras y compilador, sin ejecutar el programa C++ en móvil.
+- [Play](../tests/engine.py) ejecutó el controlador mediante `Native.callAsync`, el mock y un documento HTML real. Se comprobó una tarjeta Native, una recompensa tras el cierre, la siguiente precarga y la retirada del listener. El exportador generó proyectos Android e iOS con la descripción de ATT de prueba.
+- Android general 1.8.0 y Families 1.8.1 pasaron 11 casos de la JVM por variante. La prueba de UMP simula la elegibilidad y verifica que cambia entre carga y presentación. Compilaron los APK Debug y Release del runner y se ejecutaron ambos Debug sin permiso de Internet en un emulador aislado API 34 x86_64.
+- El [export de prueba con RevenueCat](ANDROID_RELEASE.md) compiló para Android ARM64 Release. R8 conservó los siete adaptadores con RevenueCat 11.10.0 y Billing 9.1.0, sin clases ausentes. Se compararon byte a byte los tres módulos Lua incluidos en el APK con los archivos del SDK. Siguen presentes los tres avisos Kotlin sobre Companion y la regla de Pangle descritos en el informe.
+- El simulador iOS 26.5 ejecutó el runner Swift y Xcode 26.6 enlazó el producto de dispositivo sin firma. Se verificaron los campos UMP antes del inicio, los cinco formatos, la espera de recompensa y el plazo de carga. El [auditor de privacidad](PRIVACY.md) encontró la descripción de ATT y 11 manifiestos. Los resultados de aceptar o denegar ATT se simulan en el controlador. El runner no pulsa un diálogo del sistema.
+- Se contrastó la matriz contra los AAR Android 1.8.0 y 1.8.1 y la interfaz Swift 1.8.1. Diez pruebas de Python cubren instalación, generación de cabecera, auditoría de privacidad y comprobaciones de Release.
+
+Para el controlador C++ en Linux, usa el directorio descomprimido que contiene `libjasperengine.so` y `engine/`. El script genera la cabecera en un directorio de compilación ignorado por Git.
+
+```sh
+JASPER_EDITOR_DIR=/ruta/al/editor bash tests/cpp/run.sh
+```
+
+Para bibliotecas estáticas, en lugar de `JASPER_EDITOR_DIR`, define `JASPER_ENGINE` y `JASPER_LIBDIR`. En builds precompiladas que dividen la biblioteca del motor, indica también `JASPER_PROJECT_LIB` con la ruta de la biblioteca de objetos del motor específicos del proyecto y `CXX` con el clang++ de la misma versión. Para reproducir las demás comprobaciones, usa las secciones de ejecución de esta guía.
+
 ## App Open en Android 1.1.2
 
 Se investigó el regreso desde Inicio en vertical a un juego en horizontal. En Android 34, presentar de inmediato podía dejar parte de la creatividad fuera de la pantalla. Las siguientes pruebas distinguen las dimensiones de Android de la imagen que ofrece cada red.
@@ -31,7 +52,7 @@ El 15 de diciembre de 2026 UTC pasaron ocho pruebas de App Open y dos de HTML po
 ## Pruebas del anclaje HTML
 
 - [Lua](../tests/lua/html.lua) simula una pantalla con bandas, otro Canvas Scaler, recorte, escala no uniforme y un contenedor desplazable. Prueba cambio de tamaño, desplazamiento fraccionario, refresco, ocultación con una respuesta en vuelo, obstrucción por otro anuncio, renovación del consentimiento, `NO_FILL`, error de render, reutilización de slot y desaparición del documento. Comprueba que 60 fotogramas estáticos no generan órdenes adicionales.
-- [Play](../tests/engine.py) instala los dos módulos Lua, crea el documento desde [HtmlAds.html](../examples/HtmlAds.html) y adjunta [HtmlAds.lua](../examples/HtmlAds.lua). Ejecuta el ejemplo con MREC y Native. Verifica movimiento, recorte parcial, diálogos, menús de otra capa, visibilidad, reemplazo del elemento, restauración del tamaño y retirada del listener.
+- [Play](../tests/engine.py) instala los tres módulos Lua, crea el documento desde [HtmlAds.html](../examples/HtmlAds.html) y adjunta [HtmlAds.lua](../examples/HtmlAds.lua). Ejecuta el ejemplo con MREC y Native. Verifica movimiento, recorte parcial, diálogos, menús de otra capa, visibilidad, reemplazo del elemento, restauración del tamaño y retirada del listener.
 - [Robolectric, Android API 34](../tests/android/app/src/test/java/io/jasper/wortise/HtmlScrollTest.java) reproduce una superficie de 1326 × 612 píxeles en la JVM. Dibuja contenido local, comprueba los cuatro bordes y las coordenadas del layout, desplaza la vista 37 píxeles en ambos ejes y fuerza una pasada del padre entre la medición oculta y la colocación. La prueba usa un BannerAd sin solicitar anuncios y una vista sintética para el caso Native. Las pruebas con la GPU y las creatividades del proveedor se hacen por separado.
 - Los runners de [Android](../tests/android/app/src/main/java/io/jasper/wortise/BridgeTests.java) y [iOS](../tests/ios/BridgeTests.swift) pasan al plugin cajas de pantalla sintéticas. Verifican las vistas nativas de ambos formatos, 30 movimientos sin otro `shown`, un hueco un píxel menor, geometría previa a una rotación, zona segura, solapamiento, identificadores ya retirados y liberación. La tarjeta de prueba solo tiene texto. Su altura se contrasta con la de la vista real que creó Wortise.
 

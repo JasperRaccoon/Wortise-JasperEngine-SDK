@@ -1,5 +1,7 @@
 # Referencia de Lua
 
+Para nuevos juegos, consulta primero el [controlador compartido](CONTROLLER.md). `W.controller(config [, owner])` crea una sesión de publicidad. Los comandos siguientes permiten integrar la API de bajo nivel.
+
 ```lua
 local W = require("wortise")
 ```
@@ -56,10 +58,12 @@ Llama desde una vista activa y sin otro diálogo. `requestConsent` debe completa
 |---|---|
 | `W.requestConsent(cb)` o `W.requestConsent({force=false}, cb)` | Solicita el CMP de Wortise cuando es necesario. Devuelve el resumen de consentimiento más `shown`. |
 | `W.requestConsent({force=true}, cb)` | Abre la solicitud explícita desde ajustes. Al iniciar cualquier petición CMP se destruyen los slots anteriores, incluso banners y gestores automáticos. Vuelve a cargar los que necesites tras el callback. |
-| `W.requestConsent({edit=true}, cb)` | Usa `ConsentManager.edit` de Android. No combinar con force. En iOS usa force. |
-| `W.getConsent(cb)` | `{finished, exists, canCollectData, canRequestPersonalizedAds}`. finished se refiere al flujo de este proceso. Nunca devuelve cadenas de consentimiento en bruto. |
+| `W.requestConsent({edit=true}, cb)` | Usa `ConsentManager.edit` en Android y `ConsentForm.presentPrivacyOptionsForm` en iOS. Úsalo cuando UMP requiera opciones de privacidad. No combinar con force. |
+| `W.getConsent(cb)` | `{finished, exists, canCollectData, canRequestPersonalizedAds, canRequestAds, consentStatus, privacyOptionsRequired}` y `tracking` en iOS. `finished` se refiere al flujo de este proceso. Nunca devuelve cadenas de consentimiento en bruto. |
 | `W.requestTracking(cb)` | Opcional en iOS. Tras el CMP y antes de la primera carga. Requiere la descripción de uso en Info.plist y una aplicación activa. Devuelve `{status}` con authorized, denied, restricted, notDetermined o unknown. No expone el IDFA. |
 | `W.requestLocation(cb)` | Solo Android general. Requiere el CMP finalizado, `canCollectData=true`, la declaración de ambos permisos de ubicación en el manifiesto del juego y una llamada explícita. Devuelve `{coarse, fine}` con booleanos. Nunca devuelve coordenadas. |
+
+Antes de cargar y mostrar se requieren `finished=true` y `canRequestAds=true`. La personalización es independiente. `consentStatus` usa `unknown`, `required`, `notRequired` u `obtained`. Tras un error, vuelve a leer `W.getConsent` y utiliza una decisión anterior solo si UMP la acepta. `privacyOptionsRequired` indica cuándo ofrecer un acceso visible a las opciones. Más información en [privacidad](PRIVACY.md).
 
 Si el sistema aún está cerrando otro prompt, espera a que el juego recupere el foco antes de reintentar un `busy`. Una pantalla completa activa impide abrir privacidad. Antes de invalidar anuncios, termina cualquier transacción pendiente de recompensa.
 
@@ -225,18 +229,19 @@ Si un banner tarda en reaparecer, conserva su instancia y deja que Wortise gesti
 | destroyed | El slot fue liberado. |
 | error | Fallo al procesar un comando, con op, code, message y slot si procede. |
 
-Los eventos del anuncio incluyen `slot` y `format`. El orden de `dismissed` respecto a `completed` no está garantizado por la documentación de Wortise. Reanuda el juego en dismissed o en un fallo de show. Acepta una finalización tardía mientras el slot siga activo. Retirarlo, sustituirlo o cambiar el consentimiento descarta los callbacks posteriores. Guarda una clave de concesión idempotente por transacción si la recompensa tiene valor persistente. El puente no conserva eventos al finalizar el proceso.
+Los eventos del anuncio incluyen `slot` y `format`. El orden de `dismissed` respecto a `completed` no está garantizado por la documentación de Wortise. Reanuda el juego en dismissed o en un fallo de show. Acepta una finalización tardía mientras el slot siga activo. Retirarlo, sustituirlo o cambiar el consentimiento descarta los callbacks posteriores en el flujo de bajo nivel. El controlador utiliza internamente `keepDismissedRewards=true` al actualizar la privacidad para conservar solo los delegados de vídeos ya cerrados que aún esperan confirmación. Guarda una clave de concesión idempotente por transacción si la recompensa tiene valor persistente. El puente no conserva eventos al finalizar el proceso.
 
 ## Errores y recuperación
 
 | Código | Acción |
 |---|---|
 | bad_args, families_required, missing_permission, missing_usage_description | Corrige configuración o parámetros. |
+| consent_pending | El CMP terminó pero UMP aún no permite la solicitud. Vuelve a consultar desde una pantalla segura. |
 | not_initialized, consent_required, not_ready | Espera el inicio, el CMP o la vista del juego. Con `orientationMismatch`, vuelve a cargar App Open para la nueva orientación. |
 | busy | Ya hay una petición, anuncio o diálogo activo, o la ventana de App Open aún no está lista. Consulta `W.state` antes de reintentar. |
 | already_initialized | Mantén la configuración de proceso o inicia uno nuevo. |
 | unknown_slot, not_loaded, render_error | Comprueba el slot, espera loaded o retira la vista que no se pudo renderizar. |
-| cooldown | Consulta el plazo en el evento failed o en state del slot anterior. Espera al menos 30 segundos tras un fallo de carga de fullscreen o Native. Cambiar solo el nombre del slot no evita la espera. |
+| cooldown | Consulta `cooldownRemainingMs` en el evento `failed`, en la notificación `error` de un rechazo por cooldown o en el estado del slot anterior. Espera al menos 30 segundos tras un fallo de carga de fullscreen o Native. Cambiar solo el nombre del slot no evita la espera. |
 | unsupported, privacy_restricted, mock_disabled | Comprueba plataforma, audiencia, autorizaciones y modo de prueba. |
 | sdk_error, timeout, cancelled, unavailable, not_found | Conserva una ruta de juego sin anuncios. Comprueba la instalación y la actividad de la pantalla. |
 

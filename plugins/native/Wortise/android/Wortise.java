@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.UserMessagingPlatform;
 import com.jaspergameengine.bridge.JasperLifecycleListener;
 import com.jaspergameengine.bridge.JasperNative;
 import com.jaspergameengine.bridge.NativeCall;
@@ -41,7 +43,11 @@ public final class Wortise {
 
     static final class Failure extends RuntimeException {
         final String code;
-        Failure(String code, String message) { super(message); this.code = code; }
+        final long cooldown;
+        Failure(String code, String message) { this(code, message, 0); }
+        Failure(String code, String message, long cooldown) {
+            super(message); this.code = code; this.cooldown = cooldown;
+        }
     }
 
     static void require(boolean valid, String code, String message) {
@@ -82,8 +88,9 @@ public final class Wortise {
         JasperNative.emit("Wortise", "event", fields);
     }
 
-    static void reject(NativeCall call, JSONObject request, String code, String message) {
+    static void reject(NativeCall call, JSONObject request, String code, String message, long cooldown) {
         emit("error", map("op", request.optString("op"), "slot", request.optString("slot", null),
+                "cooldownRemainingMs", cooldown > 0 ? cooldown : null,
                 "code", code, "message", message));
         if (!call.isCancelled()) call.reject(code, message);
     }
@@ -131,10 +138,10 @@ public final class Wortise {
                 require(!request.has("invalid"), "bad_args", "Expected options");
                 run(request, call);
             } catch (Failure e) {
-                reject(call, request, e.code, e.getMessage());
+                reject(call, request, e.code, e.getMessage(), e.cooldown);
             } catch (RuntimeException e) {
                 // SDK exceptions can contain publisher identifiers. Do not forward them to scripts or logs.
-                reject(call, request, "sdk_error", "Wortise command failed");
+                reject(call, request, "sdk_error", "Wortise command failed", 0);
             }
         });
     }
@@ -221,10 +228,16 @@ public final class Wortise {
         require(ready, "not_initialized", "Wait for initialize");
         require(prompt == null, "busy", "A privacy request is open");
         require(consentFinished, "consent_required", "Finish requestConsent first");
+        require(adsAllowed(), "consent_pending", "Google UMP has not cleared ad requests");
     }
 
     static boolean canPresent() {
-        return foreground && presenting == null && prompt == null && ready && consentFinished;
+        return foreground && presenting == null && prompt == null && ready && consentFinished && adsAllowed();
+    }
+
+    private static boolean adsAllowed() {
+        Activity activity = JasperNative.getActivity();
+        return activity != null && UserMessagingPlatform.getConsentInformation(activity).canRequestAds();
     }
 
     private static Map<String,Object> status(Context c) {
@@ -298,8 +311,23 @@ public final class Wortise {
         waiters.clear();
     }
 
+    private static String consentStatus(ConsentInformation info) {
+        switch (info.getConsentStatus()) {
+            case ConsentInformation.ConsentStatus.REQUIRED: return "required";
+            case ConsentInformation.ConsentStatus.NOT_REQUIRED: return "notRequired";
+            case ConsentInformation.ConsentStatus.OBTAINED: return "obtained";
+            default: return "unknown";
+        }
+    }
+
     private static Map<String,Object> consent(Context context) {
+        // Wortise already updates UMP. Read the same instance, including any previous
+        // session decision that UMP still considers valid after an update error.
+        ConsentInformation info = UserMessagingPlatform.getConsentInformation(context);
         return map("finished", consentFinished, "exists", ConsentManager.exists(context),
+                "canRequestAds", info.canRequestAds(), "consentStatus", consentStatus(info),
+                "privacyOptionsRequired", info.getPrivacyOptionsRequirementStatus()
+                        == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED,
                 "canCollectData", ConsentManager.canCollectData(context),
                 "canRequestPersonalizedAds", ConsentManager.canRequestPersonalizedAds(context));
     }
@@ -323,11 +351,14 @@ public final class Wortise {
     private static void requestConsent(Activity a, JSONObject q, NativeCall call) {
         boolean force = flag(q, "force", false);
         boolean edit = flag(q, "edit", false);
+        boolean keepRewards = flag(q, "keepDismissedRewards", false);
         require(!edit || !force, "bad_args", "Choose either edit or force");
         beginPrompt(call, false);
         consentFinished = false;
         // A privacy change invalidates already-filled placements, including auto-refreshing views.
-        clear();
+        for (WortiseSlot s : new ArrayList<>(slots.values())) {
+            if (!keepRewards || !s.awaitingReward()) s.destroy();
+        }
         Function1<Boolean,Unit> complete = shown -> {
             main.post(() -> {
                 if (prompt != call) return;
@@ -342,7 +373,12 @@ public final class Wortise {
             if (edit) ConsentManager.edit(a, complete);
             else if (force) ConsentManager.request(a, complete);
             else ConsentManager.requestIfRequired(a, complete);
-        } catch (RuntimeException e) { prompt = null; throw e; }
+        } catch (RuntimeException e) {
+            prompt = null;
+            // The attempt ended. The independent UMP gate still controls eligibility.
+            consentFinished = true;
+            throw e;
+        }
     }
 
     private static void requestLocation(Activity a, NativeCall call) {
@@ -373,7 +409,7 @@ public final class Wortise {
         WortiseSlot old = slots.get(next.id);
         require(old == null || next.htmlId == null, "busy", "Release the previous slot before binding");
         require(old == null || presenting != old, "busy", "Slot is showing");
-        require(next.cooldown() == 0, "cooldown", "Wait before retrying this unit");
+        next.checkCooldown();
         next.checkLoadWindow(a);
         if (old != null && old.same(next) && !old.consumed() && !old.destroyed()
                 && !old.staleOrientation(a)) {

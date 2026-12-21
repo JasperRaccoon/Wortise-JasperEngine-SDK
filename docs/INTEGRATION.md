@@ -21,9 +21,13 @@ El plugin no descarga configuración. Puedes pasar tablas ya disponibles en el j
 python3 tools/install.py /ruta/al/juego
 ```
 
-También puedes copiar `plugins/native/Wortise/` a la misma ruta bajo la raíz del proyecto y los dos archivos `lua/wortise.lua` y `lua/wortise_html.lua` a la carpeta Lua de ese proyecto. El nombre **Wortise** debe conservarse, ya que el exportador lo usa para el namespace de recursos. Para un `luaDir` no estándar usa `--lua-dir scripts/lua`, relativo a la raíz del proyecto. El módulo se importa con `require("wortise")`.
+También puedes copiar `plugins/native/Wortise/` a la misma ruta bajo la raíz del proyecto y los tres archivos `lua/wortise.lua`, `lua/wortise_html.lua` y `lua/wortise_controller.lua` a la carpeta Lua de ese proyecto. El nombre **Wortise** debe conservarse, ya que el exportador lo usa para el namespace de recursos. Para un `luaDir` no estándar usa `--lua-dir scripts/lua`, relativo a la raíz del proyecto. El módulo se importa con `require("wortise")`.
 
-Si actualizas desde la versión 1.0, revisa los cambios locales, especialmente si personalizaste la tarjeta. Instala el plugin y los dos módulos de la misma versión. Vuelve a exportar y compilar para incorporar la operación nativa de [anclaje a HTML](HTML.md) en Android e iOS. Los anuncios con posición fija conservan su API.
+Para C++ puedes añadir `--cpp-dir src/generated` o generar solo la cabecera con `python3 tools/export_cpp.py "$BUILD/generated"`. El [controlador](CONTROLLER.md) comparte la lógica entre C++ y Lua y admite documentos HTML o rectángulos medidos por el juego.
+
+**Migración a 1.2.0**. Vuelve a exportar ambas plataformas. La API nativa comprueba ahora el permiso de Google al cargar y mostrar. Trata `consent_pending` como una decisión pendiente. Si adoptas el controlador, elimina los bucles de precarga y reintento anteriores y el segundo listener de concesión de premios. Mantén los límites de frecuencia, filtros de compra, geometría, contabilidad del premio y cancelaciones de oportunidades del juego.
+
+Si actualizas desde la versión 1.0, revisa los cambios locales, especialmente si personalizaste la tarjeta. Instala el plugin y los tres módulos de la misma versión. Vuelve a exportar y compilar para incorporar la operación nativa de [anclaje a HTML](HTML.md) en Android e iOS. Los anuncios con posición fija conservan su API.
 
 `--check` comprueba contenidos sin escribir. Al actualizar, revisa diferencias y añade `--force` para reemplazar los archivos del SDK. El instalador conserva archivos ajenos y nunca borra versiones antiguas ni edita `project.yaml`. Al migrar desde otro wrapper, elimina las dependencias, clases y entradas duplicadas de aquel wrapper. Mantén una única integración de Google Mobile Ads por plataforma.
 
@@ -99,15 +103,17 @@ El perfil general conserva Pangle Ads y excluye el componente opcional de TikTok
 ## iOS
 
 1. Usa un deployment target de iOS 15 o superior. La plantilla de la nightly admite Swift Package Manager. El manifest declara el producto completo `WortiseSDK` desde 1.8.1, el framework de ATT, el identificador de Google y los 59 identificadores públicos SKAdNetwork de la [guía de iOS](https://docs.wortise.com/ios-sdk/sdk-integration/).
-2. Si el juego solicita ATT, añade una explicación propia y localizada en `ios.plist_entries.NSUserTrackingUsageDescription`. El módulo no muestra ATT por su cuenta. Si falta la descripción, la llamada se rechaza antes de entrar al sistema. Revisa la composición de privacidad mediante `native_plugins` con acción `privacy_manifest` y la configuración de los demás SDK.
+2. El controlador solicita ATT por defecto para usuarios aptos. Proporciona una explicación propia con `--att-description` o añade una sola entrada en `ios.plist_entries.NSUserTrackingUsageDescription`. Localízala en la aplicación. La API de bajo nivel requiere `requestTracking` explícito. Si falta la descripción, la llamada se rechaza antes de entrar al sistema. Revisa la composición de privacidad mediante `native_plugins` con acción `privacy_manifest` y la configuración de los demás SDK. Comprueba el producto con `python3 tools/check_ios_privacy.py Juego.app --require-att` y sigue la [lista por red](PRIVACY.md).
 3. Exporta y abre `workspaces/xcode/JasperEngine.xcodeproj`. Espera la resolución de paquetes y usa el esquema **JasperEngine iOS**. SPM gestiona los frameworks dinámicos. No hace falta CocoaPods. Comprueba `-ObjC` y `@executable_path/Frameworks` si usas una plantilla propia. Configura la firma en el proyecto del juego cuando uses un dispositivo.
 4. La nightly genera un requisito SPM hasta la siguiente versión mayor. Conserva el `Package.resolved` de tu build validada y vuelve a ejecutar las pruebas tras actualizar las dependencias. Si otro SDK aporta `SKAdNetworkItems`, combina y deduplica las entradas en una única lista del proyecto de staging. No dejes dos claves del mismo nombre en el plist final.
 
 ## Primera carga y publicación
 
+Con [el controlador](CONTROLLER.md), activa `canPrompt` en la primera pantalla segura, llama a `tick` y consume los eventos. El controlador ejecuta los pasos 1 a 3. Para la API de bajo nivel sigue la secuencia completa.
+
 1. Registra el listener persistente, espera el callback de `initialize` y solicita el consentimiento con el juego visible en cada arranque.
-2. Si el juego usa ATT, espera a que vuelva a estar activo tras el CMP, llama a `requestTracking` y espera su resultado. Una denegación de ATT no impide continuar sin IDFA.
+2. Comprueba `finished` y `canRequestAds`. Si el juego usa ATT, espera a que vuelva a estar activo tras el CMP, llama a `requestTracking` y espera su resultado. Una denegación de ATT no impide continuar sin IDFA.
 3. Carga solo después de completar la secuencia. Usa los [placements de prueba](https://docs.wortise.com/test-ad-units/) con `test=true`. No hagas clic en inventario real.
 4. Antes de publicar comprueba las claves de cada plataforma, usa unidades propias con `test=false`, retira el mock explícito y cualquier nivel de log de depuración, verifica la audiencia, los permisos, privacidad y el comportamiento en dispositivos físicos. Conserva una opción de privacidad accesible mediante `requestConsent({force=true})`.
 
-[Referencia de API](API.md) · [Pruebas](TESTS.md) · [Código de ejemplo](../examples/Ads.lua)
+[Referencia de API](API.md) · [Pruebas](TESTS.md) · [Código de ejemplo](../examples/Controller.lua)

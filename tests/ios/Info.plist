@@ -6,6 +6,7 @@
     <key>CFBundleName</key><string>WortiseTests</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
+    <key>NSUserTrackingUsageDescription</key><string>This test app checks the tracking permission used for relevant ads and ad measurement.</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <!-- Google's public sample, https://developers.google.com/admob/ios/quick-start -->
     <key>GADApplicationIdentifier</key><string>ca-app-pub-3940256099942544~1458002511</string>

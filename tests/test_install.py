@@ -34,6 +34,8 @@ class InstallTests(unittest.TestCase):
         lua = self.project / "game scripts/wortise.lua"
         self.assertEqual(lua.read_bytes(), (ROOT / "lua/wortise.lua").read_bytes())
         self.assertEqual(lua.with_name("wortise_html.lua").read_bytes(), (ROOT / "lua/wortise_html.lua").read_bytes())
+        self.assertEqual(lua.with_name("wortise_controller.lua").read_bytes(),
+                         (ROOT / "lua/wortise_controller.lua").read_bytes())
         self.assertEqual(install.install(self.project), 0)
         lua.write_text("custom")
         with self.assertRaises(ValueError):
@@ -89,6 +91,21 @@ class InstallTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.install(self.project, lua="../outside")
         self.assertFalse(self.manifest.exists())
+
+    def test_controller_and_att(self):
+        desc = 'Explicación propia "localizada"'
+        install.install(self.project, att_description=desc, cpp_dir="src/generated")
+        self.assertIn('NSUserTrackingUsageDescription: "Explicación propia \\"localizada\\""', self.manifest.read_text())
+        generated = self.project / "src/generated/WortiseController.hpp"
+        self.assertIn((ROOT / "lua/wortise_controller.lua").read_bytes(), generated.read_bytes())
+        subprocess.run([sys.executable, str(ROOT / "tools/export_cpp.py"), str(generated.parent), "--check"], check=True)
+        with self.assertRaises(ValueError):
+            install.install(self.project, att_description=desc, audience="children", force=True)
+        for invalid in ("", "value\nother", "${APP_VALUE}"):
+            with self.assertRaises(ValueError):
+                install.install(self.project, att_description=invalid, force=True)
+        with self.assertRaises(ValueError):
+            install.install(self.project, cpp_dir="../other", force=True)
 
     def test_plist(self):
         install.install(self.project)

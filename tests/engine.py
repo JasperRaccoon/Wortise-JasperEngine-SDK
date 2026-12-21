@@ -141,6 +141,30 @@ def check_html():
     lua("htmlPanel:close()")
     wait("htmlAd.destroyed")
     print("PASS HTML example in Play, MREC, Native, scroll clipping, dialogs, replacement and teardown", flush=True)
+    lua("""probeGrants = 0
+           probeAds = require("wortise").controller({
+               init={appKey="editor", mock=true, test=true},
+               placements={watch={format="rewarded",mockOutcome="lateReward"},news={format="native"}}
+           })
+           probeAds:bindHtml("news",htmlDoc,"#ad")
+           Engine.onUpdate:add("wortise.control",function()
+               probeAds:tick({nowMs=math.floor(Engine.systemTime*1000),foreground=true,
+                   focused=true,canPrompt=true,canShow=true})
+               while true do
+                   local event=probeAds:poll()
+                   if not event then break end
+                   if event.type=="rewarded" and event.attemptId=="probe-attempt" then
+                       probeGrants=probeGrants+1
+                   end
+               end
+           end)""")
+    wait("probeAds:ready('watch') and probeAds:ready('news')")
+    lua("probeAds:visible('news',true)")
+    wait("probeAds:status('news').showing")
+    assert lua("return probeAds:show('watch','probe-attempt')") == [True]
+    wait("probeGrants==1 and probeAds:ready('watch') and probeAds:status('news').showing")
+    assert lua("Engine.onUpdate:remove('wortise.control'); return probeAds:stop(), probeGrants") == [True,1]
+    print("PASS shared controller in Play, native HTML, late reward and next preload", flush=True)
 
 
 try:
@@ -151,6 +175,9 @@ try:
     android = public_id("tests/android/app/src/main/AndroidManifest.xml")
     ios = public_id("tests/ios/Info.plist")
     install = [sys.executable, str(ROOT / "tools/install.py"), str(project), "--audience", args.audience]
+    description = "Tracking is used to measure ads and suggest relevant games."
+    if args.audience == "general":
+        install += ["--att-description", description]
     values = {
         "android.package_name":"io.jasper.wortise.probe", "ios.bundle_identifier":"io.jasper.wortise.probe",
         "android.min_sdk": 24, "android.target_sdk": 36, "android.internet_access": "require", "ios.deployment_target":"15.0"}
@@ -179,7 +206,7 @@ try:
     assert not listed["missing_values"] and not listed["conflicts"]
     merged = listed["merged"]
     assert android in merged["android.manifest_application_xml"][0]["value"]
-    assert ios in merged["ios.plist_entries"][0]["value"]
+    assert ios in str(merged["ios.plist_entries"])
     assert "wortise-ios-sdk-spm" in str(merged["ios.swift_packages"]), merged["ios.swift_packages"]
     print("Plugin settings and dependencies merged", flush=True)
     made = tool("create_scene", name="WortiseMain", type="2D", path="scenes/WortiseMain", in_build=True)
@@ -222,6 +249,8 @@ try:
         assert needle in pbx, needle
     info = next(plistlib.loads(p.read_bytes()) for p in xcode.rglob("*.plist") if b"GADApplicationIdentifier" in p.read_bytes())
     assert info["GADApplicationIdentifier"] == ios and len(info["SKAdNetworkItems"]) == 59
+    if args.audience == "general":
+        assert info.get("NSUserTrackingUsageDescription") == description
     print("PASS Android and iOS source exports")
 finally:
     editor.stdin.close()
