@@ -17,6 +17,7 @@ parser.add_argument("work", type=Path)
 parser.add_argument("--audience", default="general", choices=["general", "mixed", "children"])
 parser.add_argument("--ci-samples", action="store_true", help="Exercise --google-from-env with public Google samples")
 parser.add_argument("--revenuecat", action="store_true", help="Add RevenueCat 11.10.0 and its transitive Play Billing 9.1.0")
+parser.add_argument("--own-application", action="store_true", help="The game has its own Android Application class")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir(parents=True, exist_ok=True)
@@ -178,6 +179,12 @@ try:
     description = "Tracking is used to measure ads and suggest relevant games."
     if args.audience == "general":
         install += ["--att-description", description]
+    if args.own_application:
+        install += ["--application-base", "io.jasper.probe.GameApplication"]
+        shared = project / "plugins/native/android"
+        shared.mkdir(parents=True)
+        (shared / "GameApplication.java").write_text(
+            "package io.jasper.probe;\npublic class GameApplication extends android.app.Application {}\n")
     values = {
         "android.package_name":"io.jasper.wortise.probe", "ios.bundle_identifier":"io.jasper.wortise.probe",
         "android.min_sdk": 24, "android.target_sdk": 36, "android.internet_access": "require", "ios.deployment_target":"15.0"}
@@ -236,6 +243,7 @@ try:
     assert (gradle / "np-Wortise/build.gradle").is_file()
     assert (output / "project/plugins/native/Wortise/android/WortiseHtml.java").is_file()
     assert (output / "project/plugins/native/Wortise/android/WortiseAppOpen.java").is_file()
+    assert (output / "project/plugins/native/Wortise/android/AndroidManifest.xml").is_file()
     assert "io.jasper.wortise.Wortise" in next(gradle.rglob("JasperNativeRegistry.java")).read_text()
     deps = (gradle / "nativeplugins/build.gradle").read_text()
     assert "com.wortise:android-sdk" in deps

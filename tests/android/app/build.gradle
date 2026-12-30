@@ -13,6 +13,20 @@ android {
         applicationId 'io.jasper.wortise.tests'
         minSdk 24
         targetSdk 36
+        // -Punguarded reproduces the DT Exchange battery crash (battery.sh)
+        manifestPlaceholders = [application: project.hasProperty('unguarded')
+                ? 'android.app.Application' : 'io.jasper.wortise.WortiseApplication']
+    }
+    // -Pminified runs the same test after R8
+    if (project.hasProperty('minified')) {
+        buildTypes {
+            debug {
+                debuggable false
+                minifyEnabled true
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                        new File(pluginDir, 'proguard-rules.pro'), 'test-rules.pro'
+            }
+        }
     }
     sourceSets {
         main {

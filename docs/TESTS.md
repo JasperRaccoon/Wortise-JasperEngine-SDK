@@ -8,6 +8,7 @@
 | Lua 5.4 | API, callbacks diferidos, manejo de fallos, suscripciones, cinco formatos, anclaje HTML, escalado y ciclo de vida de los ejemplos | Mock explícito |
 | JasperEngine nightly-20261213 | Crear un proyecto limpio, instalar, fusionar plugin.yaml, iniciar Play, probar la lista HTML y exportar Android e iOS | El motor mide y desplaza HTML real. El mock representa los anuncios. |
 | Android API 34 x86_64 | Puente Java real del motor, entrada por reflexión, serialización, 35 listeners, construcción de los cinco formatos, eventos, privacidad, pausa, destrucción y renderizado Native | El APK de pruebas elimina INTERNET. Los callbacks se inyectan con fixtures locales. |
+| Batería en Android API 24 y 36 x86_64 | Receiver publicado de DT Exchange 8.4.7 ante un aviso con una clave repetida enviado a través de Android, con y sin protección, también tras R8 | Emulador con acceso root y sin INTERNET. No solicita anuncios. |
 | iOS Simulator 26.5 arm64 | Puente Objective-C real, clase y selector de entrada, 35 métodos delegados, cinco formatos, privacidad, pausa, destrucción y renderizado Native | El runner no pide anuncios, red, consentimiento ni ATT. Usa datos sintéticos. |
 | Xcode 26.6 para iPhone | Enlace del producto WortiseSDK con sus adaptadores en arm64 de dispositivo | Compilación sin firma. No equivale a instalar en un iPhone. |
 | Juego de ejemplo exportado | Detección del plugin, lectura de estado, respuesta del comando y entrega del evento nativo a Lua con `WortiseProbe` | La carga se comprueba antes del inicio para verificar la protección sin pedir inventario. |
@@ -15,6 +16,19 @@
 Los runners móviles usan las dependencias oficiales. Solo se intercepta el extremo del motor que recibe las respuestas nativas. Las pruebas comprueban los 35 métodos por plataforma. Android invoca cada método de listener por reflexión con datos de control. iOS verifica los 35 selectores y llama a 29 métodos de delegado. Para los cinco avisos de ingresos y la finalización rewarded, iOS prueba la conversión de valores que usan los delegados porque `WARevenueData` y `WAReward` no tienen inicializador público. Las pruebas de clic inyectan una notificación en el listener sin interactuar con ningún anuncio.
 
 Se distingue `completed` de `rewarded`, se prueba una finalización tardía y duplicada y se verifica el balance de pausa tras cierre o fallo. Las vistas se crean en la jerarquía real y se comprueba que reconocen cambios de márgenes sin cambiar su tamaño y vuelven a retirarse. En Play se puede elegir un [resultado simulado](API.md#casos-de-prueba-sin-red-en-el-editor) para probar fallos y recompensas tardías.
+
+## Verificación de 1.2.1
+
+El 30 de diciembre de 2026 se comprobó la [protección de batería de DT Exchange](DESIGN.md#receiver-de-batería-de-dt-exchange) con JasperEngine nightly-20261228, porque la nightly-20261213 ya no está publicada.
+
+- [BatteryTest](../tests/android/app/src/test/java/io/jasper/wortise/BatteryTest.java) pasa sus ocho casos en Robolectric con API 24, 34 y 36, en los perfiles general y Families. Comprueba el mensaje de producción, los avisos válidos, los errores propios de la red, los extras ilegibles en ambos intentos, los demás receivers y `unregisterReceiver`. Un caso inicializa DT Exchange 8.4.7 hasta su primer token, confirma que su receiver queda protegido y que el mismo receiver falla sin protección.
+- [battery.sh](../tests/android/battery.sh) envía el aviso como root a través de Android en los emuladores API 24 y 36. Sin la protección, el proceso termina en `com.fyber.inneractive.sdk.bidder.f.onReceive`, igual que en producción. Con ella, continúa. En API 36 se repitió con Families y con el runner minificado por R8.
+- El puente y los formatos volvieron a pasar en API 24 y 36. Pasaron también las pruebas de Python y Lua.
+- El editor exportó los perfiles general y children y un juego con su propia clase `Application`. En los tres, el manifiesto fusionado declara `WortiseApplication`. El Release ARM64 con RevenueCat conserva en DEX la protección y el receiver de DT Exchange con su nombre.
+
+**Aviso pendiente, ajeno a esta corrección.** Con la nightly-20261228, `check_release.py` se detiene porque R8 no encuentra `okhttp3.internal.Util`. El motor declara ahora OkHttp 5.4.0, que ya no incluye esa clase, y Wortise 1.8.0 se compiló con OkHttp 4.12.0. La usa `com.wortise.ads.W0` para cerrar una respuesta de red. No se ha comprobado su efecto en ejecución. El resto de comprobaciones de Release, reglas y DEX, pasaron por separado.
+
+No se ejecutó el juego exportado, ni un dispositivo físico, ni anuncios reales. iOS y C++ no cambian y no se volvieron a probar.
 
 ## Verificación de 1.2.0
 
@@ -129,7 +143,14 @@ bash tests/android/run.sh
 bash tests/android/run.sh -Pfamilies
 ```
 
-La segunda ejecución sustituye el artefacto por Families para verificar compatibilidad binaria. El ajuste de la audiencia y los permisos del juego se prueba por separado mediante el exportador del motor. El runner compila `Capture.c` con el NDK y usa `JasperNative.callAsync`, el registro, la reflexión y el conversor reales. El script comprueba que el APK carece de INTERNET y solo lee mensajes dirigidos al proceso de prueba. Un resultado correcto contiene `PASS Android bridge`.
+Para reproducir el cierre de DT Exchange y comprobar la protección, usa una imagen `google_apis`, que permite `adb root`. El script instala primero una variante sin protección y exige que falle.
+
+```sh
+bash tests/android/battery.sh
+bash tests/android/battery.sh -Pminified
+```
+
+La variante `-Pfamilies` sustituye el artefacto por Families para verificar compatibilidad binaria. El ajuste de la audiencia y los permisos del juego se prueba por separado mediante el exportador del motor. El runner compila `Capture.c` con el NDK y usa `JasperNative.callAsync`, el registro, la reflexión y el conversor reales. El script comprueba que el APK carece de INTERNET y solo lee mensajes dirigidos al proceso de prueba. Un resultado correcto contiene `PASS Android bridge`.
 
 ## iOS en macOS
 
@@ -158,7 +179,7 @@ export SOURCE="$SCRATCH/game/.jasperengine/builds/source"
 python3 tests/check_export.py "$SOURCE" --audience general
 ```
 
-Repite con `--audience children` en otra carpeta, tanto al crear como al comprobar. La comprobación de Android lee el manifiesto **fusionado** y busca la eliminación efectiva de AD_ID en el perfil infantil. En iOS comprueba el identificador de Google, la lista de SKAdNetwork y los ajustes de frameworks y Swift.
+Usa `--own-application` en otra carpeta para exportar un juego que ya tiene su clase `Application`. Repite con `--audience children` en otra carpeta, tanto al crear como al comprobar. La comprobación de Android lee el manifiesto **fusionado** y busca la eliminación efectiva de AD_ID en el perfil infantil. En iOS comprueba el identificador de Google, la lista de SKAdNetwork y los ajustes de frameworks y Swift.
 
 Para cubrir también la sustitución en un entorno de CI, ejecuta `tests/engine.py` con `--audience mixed --ci-samples` en otra carpeta de pruebas. Esta opción solo usa los identificadores públicos de muestra. Compila el módulo generado y ejecuta `tests/check_export.py` con `--audience mixed`.
 

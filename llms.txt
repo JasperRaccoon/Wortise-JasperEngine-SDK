@@ -1,6 +1,6 @@
 # Wortise for JasperEngine
 
-Version 1.2.0. Target JasperEngine nightly-20261213. Android and iOS. No hosted configuration service.
+Version 1.2.1. Target JasperEngine nightly-20261213. Android and iOS. No hosted configuration service.
 
 1. Read docs/INTEGRATION.md. From the SDK checkout run python3 tools/install.py GAME_ROOT with --audience general, mixed or children as appropriate. Preserve the folder name Wortise. Run again with --check. Never replace local changes without reviewing them.
 2. Use per-platform Google App IDs at build time via native_plugins.Wortise.GOOGLE_APP_ID_ANDROID and GOOGLE_APP_ID_IOS. The optional --google-from-env mode is for disposable CI staging. Do not log project settings, keys, IDs, personal data or raw device logs.
@@ -13,6 +13,7 @@ Version 1.2.0. Target JasperEngine nightly-20261213. Android and iOS. No hosted 
 8. For Android Release with Play Billing see docs/ANDROID_RELEASE.md and tests/check_release.py. Preserve the scoped exclusion of the optional TikTok App Events module. Re-export after plugin.yaml or ProGuard changes. Do not mask Billing warnings or add mediation SDKs based on adapter lookup logs.
 9. For scrolling HTML/CSS menus install all three Lua files and see docs/HTML.md and examples/HtmlAds.html + HtmlAds.lua. After consent use W.bindHtml(doc, "#ad", {slot="feed", format="banner", adUnitId=unit}) or format="native". The banner defaults to mediumRectangle. The binding owns load and visibility. Do not call W.show/W.hide on it. Use binding:setVisible(false) before custom overlays, and binding:destroy() on exit. Never synthesize clicks or recreate a creative in HTML.
 10. Manual Android App Open since 1.1.2 requires the foreground game window for loading. On return, use W.state(slot). Check presentationReady and resumeRemainingMs in the callback. A premature show returns busy without scheduling a show. For orientationMismatch, reload the same slot for a future opportunity. Stop trying on input, navigation, purchase, pause or expiry. See examples/AppOpenOnResume.lua. These fields are absent on iOS, in Play and in managed mode.
+11. Since 1.2.1 the Android plugin declares io.jasper.wortise.WortiseApplication as the application class. It guards the DT Exchange (Fyber) battery receiver against unreadable extras. If the game has its own Application, keep it in plugins/native/android, remove its android:name entry and install with --application-base full.ClassName (same argument for --check). Never replace android:name with tools:replace, which removes the guard. See docs/INTEGRATION.md.
 
 Use docs/COVERAGE.md for each callback and docs/DESIGN.md for lifetime and integration choices.
 Official documentation https://docs.wortise.com/llms.txt

@@ -15,6 +15,30 @@ Al regresar desde Inicio en vertical, Android puede asignar al juego horizontal 
 - **Rechazos.** Antes de reservar el fullscreen o programar el temporizador de presentación, el puente puede devolver `busy` o `not_ready`. Conserva el slot. El juego controla si sigue siendo oportuno presentar. Sin inventario, `tryToShow` solo solicita una carga si hace falta. Se evita una segunda decisión del proveedor que pudiera presentar sin comprobar la ventana.
 - **Alcance.** El gestor automático de Wortise controla sus propias presentaciones. La protección se aplica solo al [modo manual de Android](API.md#app-open-manual-al-reanudar-android). No cambia el manifiesto, la orientación solicitada, la actividad de la red ni las vistas publicitarias. El proveedor sigue decidiendo cómo dibujar la creatividad.
 
+## Receiver de batería de DT Exchange
+
+En una app en producción con Wortise 1.2.0, un Lenovo TB311XU con Android 16 registró este cierre en el hilo principal.
+
+```text
+IllegalArgumentException: Duplicate key in ArrayMap: invalid_charger
+  ArrayMap.validate <- Parcel.readArrayMap <- BaseBundle.unparcel <- Intent.getIntExtra
+  <- com.fyber.inneractive.sdk.bidder.f.onReceive
+```
+
+Llegó un `ACTION_BATTERY_CHANGED` con una clave repetida y el receiver de `com.fyber:marketplace-sdk` 8.4.7 lee los extras sin capturar el error. No se conoce por qué el aviso llegó así. Los perfiles general y Families incluyen esa versión de la red.
+
+**Solución.** `WortiseApplication` redefine `registerReceiver` y `unregisterReceiver`, por donde DT Exchange registra su receiver. Solo envuelve los receivers de `com.fyber.inneractive.sdk` que piden el aviso de batería. Antes de entregarlo comprueba que los extras se pueden leer. Android conserva los datos ya leídos tras el primer error, así que el segundo intento suele funcionar y la red recibe el aviso. Si también falla, se descarta. Los avisos válidos, los demás receivers y los errores propios de la red no cambian.
+
+| Alternativa | Motivo para descartarla |
+|---|---|
+| Cambiar `ContextWrapper.mBase` por reflexión al iniciar Wortise | La reflexión funciona, pero `ActivityThread.handleReceiver` convierte ese contexto a `ContextImpl`. Con el cambio, el primer aviso a cualquier receiver del manifiesto cerró la app de prueba en API 24 y 36. |
+| Envolver el Context que recibe Wortise | DT Exchange pide `getApplicationContext()` y lo convierte a `Application`. |
+| Sustituir los campos internos de DT Exchange | Depende de nombres ofuscados y de adelantarse a su primer token de puja, que registra el receiver en otro hilo. |
+| Capturar errores en el looper principal | Ocultaría fallos ajenos a este caso. |
+| Retirar DT Exchange | Se perdería su demanda. |
+
+La clase solo usa API pública de Android. A cambio ocupa `android:name` en `<application>`. Un juego con su propia clase recibe un error de compilación y usa [`--application-base`](INTEGRATION.md#clase-application-en-android). Revisa esta protección al actualizar Wortise. Las [pruebas](TESTS.md#verificación-de-121) ejercitan el receiver publicado y fallan si cambia su forma de registrarse.
+
 ## Anclaje a HTML
 
 JasperEngine dibuja los documentos de pantalla y expone su geometría a Lua. El plugin toma el tamaño de documento de `scene:getCanvasScaler().canvasSize` redondeado, igual que `UIDocumentSystem::getLayoutSize` en la nightly de referencia. Para cada eje aplica `origenViewport + posiciónCSS × tamañoViewport / tamañoDocumento`. Redondea la extensión por separado para que una tarjeta de ancho fraccionario conserve su medida durante la traslación. El dispositivo comprueba que la orden corresponde a la pantalla actual antes de colocar la vista.

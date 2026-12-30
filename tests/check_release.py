@@ -100,7 +100,9 @@ def defined_types(dex):
 
 
 def check_dex(files, standalone):
-    required = {b"Lio/jasper/wortise/Wortise;", b"Lcom/bytedance/sdk/openadsdk/api/init/PAGSdk;"}
+    # The battery guard recognizes the DT Exchange receiver by its package name.
+    required = {b"Lio/jasper/wortise/Wortise;", b"Lio/jasper/wortise/WortiseApplication;",
+                b"Lcom/fyber/inneractive/sdk/bidder/f;", b"Lcom/bytedance/sdk/openadsdk/api/init/PAGSdk;"}
     if not standalone:
         required.update({b"Lcom/android/billingclient/api/BillingClient;", b"Lio/jasper/probebilling/ProbeBilling;"})
     required.update(("Lcom/google/ads/mediation/" + network + "MediationAdapter;").encode() for network in MEDIATION)

@@ -27,6 +27,8 @@ Para C++ puedes añadir `--cpp-dir src/generated` o generar solo la cabecera con
 
 **Migración a 1.2.0**. Vuelve a exportar ambas plataformas. La API nativa comprueba ahora el permiso de Google al cargar y mostrar. Trata `consent_pending` como una decisión pendiente. Si adoptas el controlador, elimina los bucles de precarga y reintento anteriores y el segundo listener de concesión de premios. Mantén los límites de frecuencia, filtros de compra, geometría, contabilidad del premio y cancelaciones de oportunidades del juego.
 
+**Migración a 1.2.1**. Reinstala el plugin con `--force`, manteniendo tus otros argumentos, y vuelve a exportar Android. La API de Lua, C++ e iOS no cambia. Si el juego declara su propia clase `Application`, lee [cómo conservarla](#clase-application-en-android).
+
 Si actualizas desde la versión 1.0, revisa los cambios locales, especialmente si personalizaste la tarjeta. Instala el plugin y los tres módulos de la misma versión. Vuelve a exportar y compilar para incorporar la operación nativa de [anclaje a HTML](HTML.md) en Android e iOS. Los anuncios con posición fija conservan su API.
 
 `--check` comprueba contenidos sin escribir. Al actualizar, revisa diferencias y añade `--force` para reemplazar los archivos del SDK. El instalador conserva archivos ajenos y nunca borra versiones antiguas ni edita `project.yaml`. Al migrar desde otro wrapper, elimina las dependencias, clases y entradas duplicadas de aquel wrapper. Mantén una única integración de Google Mobile Ads por plataforma.
@@ -99,6 +101,22 @@ También se admite `android` o `ios`. El instalador valida el formato y sustituy
 4. Si el juego usa ubicación por una función propia, declara explícitamente los permisos coarse y fine en el proyecto y pide autorización desde una pantalla apropiada. La integración por defecto no los añade. Revisa [targeting](https://docs.wortise.com/android-sdk/sdk-integration/targeting/) y [las declaraciones de datos](https://docs.wortise.com/).
 
 El perfil general conserva Pangle Ads y excluye el componente opcional de TikTok App Events que intenta usar APIs eliminadas de Play Billing. Respeta la exclusión de Gradle del plugin y su archivo `android/proguard-rules.pro` al actualizar. Vuelve a exportar para regenerar ambos módulos. Consulta la [verificación de Release con RevenueCat](ANDROID_RELEASE.md) si usas compras o ves avisos de adaptadores.
+
+### Clase Application en Android
+
+El plugin declara `io.jasper.wortise.WortiseApplication` en su manifiesto para [proteger el receiver de batería de DT Exchange](DESIGN.md#receiver-de-batería-de-dt-exchange). JasperEngine no declara ninguna clase propia, por lo que un juego sin `Application` no tiene que hacer nada.
+
+Si el juego ya tiene la suya, el fusor de manifiestos detiene la compilación con `Attribute application@name ... is also present`. Para conservar ambas
+
+1. Guarda la clase del juego en `plugins/native/android/`. Debe ser pública, no `final` y con constructor público sin parámetros. También vale una clase de un SDK declarado en `gradle_dependencies`.
+2. Retira su `android:name` del manifiesto del juego.
+3. Instala con el nombre completo de la clase. Usa el mismo argumento en futuras comprobaciones y actualizaciones.
+
+```sh
+python3 tools/install.py /ruta/al/juego --application-base com.ejemplo.GameApplication --force
+```
+
+`WortiseApplication` pasa a heredar de esa clase, y las conversiones `(GameApplication) getApplicationContext()` siguen funcionando. No resuelvas el conflicto con `tools:replace`, porque retira la protección.
 
 ## iOS
 

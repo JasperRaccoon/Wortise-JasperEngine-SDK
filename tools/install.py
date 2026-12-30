@@ -14,6 +14,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = Path("plugins/native/Wortise")
+JAVA_CLASS = re.compile(r"(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*", re.ASCII)
 GOOGLE_ID = re.compile(r"ca-app-pub-[0-9]{16}~[0-9]{10}")
 
 
@@ -62,10 +63,12 @@ def configure(manifest, audience, platform, att_description=None):
 
 
 def install(project, lua=None, audience="general", google_from_env=None, force=False, check=False,
-            att_description=None, cpp_dir=None):
+            att_description=None, cpp_dir=None, application_base=None):
     project = project.resolve()
     if not (project / "project.yaml").is_file():
         raise ValueError("Expected project.yaml in the game root")
+    if application_base is not None and not JAVA_CLASS.fullmatch(application_base):
+        raise ValueError("--application-base expects a full Java class name")
     lua_path = lua_dir(project, lua)
     files = {lua_path / name: (ROOT / "lua" / name).read_bytes()
              for name in ("wortise.lua", "wortise_html.lua", "wortise_controller.lua")}
@@ -78,6 +81,8 @@ def install(project, lua=None, audience="general", google_from_env=None, force=F
         data = path.read_bytes()
         if path.name == "plugin.yaml":
             data = configure(data.decode(), audience, google_from_env, att_description).encode()
+        elif path.name == "WortiseApplication.java" and application_base:
+            data = data.replace(b"extends Application {", b"extends " + application_base.encode() + b" {")
         elif path.name == "wortise.xml":
             data = data.replace(b">general<", b">" + audience.encode() + b"<")
         elif path.name == "proguard-rules.pro" and audience != "general":
@@ -111,6 +116,8 @@ if __name__ == "__main__":
     parser.add_argument("--audience", choices=["general", "mixed", "children"], default="general")
     parser.add_argument("--att-description", help="App-specific NSUserTrackingUsageDescription for iOS")
     parser.add_argument("--cpp-dir", help="Stage the generated C++ include relative to the project root")
+    parser.add_argument("--application-base", metavar="CLASS",
+                        help="The game's own Android Application class, kept as the base of WortiseApplication")
     parser.add_argument("--google-from-env", choices=["android", "ios", "both"],
                         help="CI staging only. Bake GOOGLE_APP_ID_ANDROID / GOOGLE_APP_ID_IOS into the plugin")
     parser.add_argument("--force", action="store_true", help="Replace changed SDK files")

@@ -27,6 +27,7 @@ assert permissions.count("android.permission.INTERNET") == 1
 if args.audience == "children":
     assert "com.google.android.gms.permission.AD_ID" not in permissions
 assert not any("LOCATION" in p for p in permissions), "Unexpected permission in isolated test"
+assert manifest.find("application").get(prefix+"name") == "io.jasper.wortise.WortiseApplication", "Battery guard missing"
 values = [node.get(prefix+"value", "") for node in manifest.findall("application/meta-data")
           if node.get(prefix+"name") == "com.google.android.gms.ads.APPLICATION_ID"]
 pattern = r"ca-app-pub-[0-9]{16}~[0-9]{10}"

@@ -1,6 +1,6 @@
 # Wortise para JasperEngine
 
-**Versión 1.2.0**. Plugin para Android e iOS con un controlador reutilizable en Lua y C++. Incluye App Open, banner, intersticial, rewarded, Native, ingresos por impresión, consentimiento y pruebas. Verificado con **JasperEngine nightly-20261213**. El juego entrega la configuración en memoria. Este repositorio no incluye servicios de configuración, credenciales ni binarios de las redes.
+**Versión 1.2.1**. Plugin para Android e iOS con un controlador reutilizable en Lua y C++. Incluye App Open, banner, intersticial, rewarded, Native, ingresos por impresión, consentimiento y pruebas. Verificado con **JasperEngine nightly-20261213**. La protección de Android de 1.2.1 se comprobó con la nightly-20261228. El juego entrega la configuración en memoria. Este repositorio no incluye servicios de configuración, credenciales ni binarios de las redes.
 
 - [Controlador compartido, precarga y recompensas](docs/CONTROLLER.md)
 - [Consentimiento, ATT y mediación](docs/PRIVACY.md)
@@ -29,6 +29,10 @@ En **Project Settings → Native Plugins → Wortise**, introduce el Google App 
 ## Probar
 
 Para probar el flujo de juego sin conexión, añade [WortiseProbe.lua](examples/WortiseProbe.lua) a un objeto de la escena y pulsa Play. El resultado correcto es `wortiseProbeResult == "PASS"`. El mock requiere activación explícita. En móvil esta prueba solo consulta el estado y comprueba el rechazo de una carga previa al inicio.
+
+## Protección de batería en Android
+
+Desde 1.2.1 el plugin evita un cierre de DT Exchange (Fyber) cuando Android entrega un aviso de batería con datos ilegibles. La red sigue activa. Reinstala el plugin y vuelve a exportar. **Si el juego no tiene su propia clase `Application`, no tiene que cambiar nada más.** Si la tiene, sigue la [guía de instalación](docs/INTEGRATION.md#clase-application-en-android).
 
 ## Usar el controlador
 

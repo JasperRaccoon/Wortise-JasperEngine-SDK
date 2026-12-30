@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -66,6 +67,19 @@ class InstallTests(unittest.TestCase):
             self.assertNotIn("-dontwarn", rules.read_text())
             self.assertEqual('tools:node="remove"' in data, profile == "children")
             self.assertIn(">" + profile + "<", (self.folder / "android/res/values/wortise.xml").read_text())
+
+    def test_application_base(self):
+        source = self.folder / "android/WortiseApplication.java"
+        install.install(self.project)
+        self.assertIn("class WortiseApplication extends Application {", source.read_text())
+        application = ET.parse(self.folder / "android/AndroidManifest.xml").find("application")
+        self.assertEqual(list(application.attrib.values()), ["io.jasper.wortise.WortiseApplication"])
+        for name in ("GameApplication", "game.App {}", "game..App", ""):
+            with self.assertRaises(ValueError):
+                install.install(self.project, application_base=name, force=True)
+        install.install(self.project, application_base="game.app.GameApplication", force=True)
+        self.assertIn("class WortiseApplication extends game.app.GameApplication {", source.read_text())
+        self.assertEqual(install.install(self.project, application_base="game.app.GameApplication", check=True), 0)
 
     def test_ci_mode(self):
         with patch.dict(os.environ, {"GOOGLE_APP_ID_ANDROID":"invalid"}):
